@@ -1,6 +1,7 @@
 'use client';
 import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
+import { STATIC_EXPORT } from '@/lib/static';
 
 /** Fades in [data-reveal] elements as they enter the viewport. Re-runs on navigation. */
 export function RevealObserver() {
@@ -21,6 +22,7 @@ export function RevealObserver() {
 export function PageView() {
   const pathname = usePathname();
   useEffect(() => {
+    if (STATIC_EXPORT) return;
     const body = JSON.stringify({ path: pathname });
     if (navigator.sendBeacon) navigator.sendBeacon('/api/pv', new Blob([body], { type: 'application/json' }));
     else fetch('/api/pv', { method: 'POST', body, keepalive: true, headers: { 'content-type': 'application/json' } }).catch(() => {});

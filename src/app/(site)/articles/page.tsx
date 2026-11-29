@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getMediaMany, getSettings, listArticles, displayName } from '@/lib/content';
 import { ArticleCard } from '@/components/site/Cards';
+import { STATIC_EXPORT } from '@/lib/static';
 
 type Props = { searchParams: Promise<{ category?: string }> };
 
@@ -29,7 +30,7 @@ export default async function ArticlesPage({ searchParams }: Props) {
           <p className="eyebrow">Articles &amp; medical insights</p>
           <h1>Notes on anatomy, skin <em>&amp;</em> treatment logic</h1>
           <p className="lede">Educational writing for patients and clinicians. Nothing here replaces an individual consultation.</p>
-          {categories.length > 1 && (
+          {categories.length > 1 && !STATIC_EXPORT && (
             <nav className="filter-pills" aria-label="Categories" style={{ marginTop: '2rem' }}>
               <a href="/articles" className="tag" aria-current={!category ? 'page' : undefined} style={!category ? { background: 'var(--ink)', color: 'var(--surface)', borderColor: 'var(--ink)' } : undefined}>All</a>
               {categories.map((c) => (

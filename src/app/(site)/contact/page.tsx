@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { getSettings, displayName } from '@/lib/content';
 import { InquiryForm } from '@/components/site/InquiryForm';
 import { Icon, socialIcon } from '@/components/Icon';
+import { STATIC_EXPORT } from '@/lib/static';
 
 export function generateMetadata(): Metadata {
   const s = getSettings();
@@ -34,7 +35,15 @@ export default function ContactPage() {
           </div>
           <div>
             <p className="eyebrow plain" style={{ marginBottom: '1.5rem' }}>Send a professional inquiry</p>
-            <InquiryForm />
+            {STATIC_EXPORT ? (
+              <div className="stack">
+                <p style={{ fontSize: 'var(--step-1)', color: 'var(--ink-2)' }}>For congress invitations, workshops, physician training or media, please write by email with the event, date and audience.</p>
+                <p style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '1.5rem' }}>
+                  <a className="btn" href={`mailto:${s.speakingEmail || s.email}?subject=${encodeURIComponent('Speaking inquiry')}`}><Icon name="mail" /> Email a speaking inquiry</a>
+                </p>
+                <p className="field"><span className="hint">Professional inquiries only — please do not include personal health information.</span></p>
+              </div>
+            ) : <InquiryForm />}
           </div>
         </div>
       </section>

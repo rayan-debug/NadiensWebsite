@@ -1,102 +1,120 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getMedia, getSettings, profileBySection, displayName } from '@/lib/content';
-import { PROFILE_SECTIONS } from '@/lib/types';
+import type { ProfileItem } from '@/lib/types';
 import { Img } from '@/components/Img';
 import { Icon } from '@/components/Icon';
 
 export async function generateMetadata(): Promise<Metadata> {
   const s = await getSettings();
   return {
-    title: 'Professional profile',
-    description: `Biography, clinical experience, education, certifications and licensure of ${displayName(s)}, ${s.title}.`,
+    title: 'About',
+    description: `${displayName(s)} — ${s.title}. Experience, education, credentials and speaking.`,
     alternates: { canonical: '/about' },
-    openGraph: { title: `Professional profile — ${displayName(s)}`, images: [`/og?title=${encodeURIComponent('Professional profile')}&kicker=${encodeURIComponent(displayName(s))}`] },
+    openGraph: { title: `About ${displayName(s)}`, images: [`/og?title=${encodeURIComponent(displayName(s))}&kicker=About`] },
   };
 }
 
-const TIMELINE = new Set(['experience', 'education', 'certification', 'speaking', 'training', 'membership', 'award']);
+function Rows({ items }: { items: ProfileItem[] }) {
+  return (
+    <ul className="rows">
+      {items.map((i) => (
+        <li key={i.id}>
+          <span className="r-title">{i.title}</span>
+          {i.period && <span className="r-when">{i.period.replace(/^Completed\s+/i, '')}</span>}
+          {(i.organization || i.location) && <span className="r-sub">{[i.organization, i.location].filter(Boolean).join(' · ')}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Card({ id, icon, title, children, wide }: { id: string; icon: string; title: string; children: React.ReactNode; wide?: boolean }) {
+  return (
+    <section id={id} className={`info-card${wide ? ' wide' : ''}`} data-reveal>
+      <h2><span className="ic"><Icon name={icon} /></span>{title}</h2>
+      {children}
+    </section>
+  );
+}
 
 export default async function AboutPage() {
   const s = await getSettings();
-  const profile = await profileBySection();
-  const portrait = await getMedia(s.aboutMediaId ?? s.portraitMediaId);
-  const sections = PROFILE_SECTIONS.filter((x) => (profile[x.key]?.length ?? 0) > 0);
-  const residency = profile.education?.find((e) => /residen/i.test(e.title));
-  const current = profile.experience?.[0];
+  const p = await profileBySection();
+  const photo = await getMedia(s.aboutMediaId ?? s.portraitMediaId);
+  const bio = (s.bioHtml || `<p>${s.intro}</p>`).match(/<p>.*?<\/p>/g) ?? [];
+  const current = p.experience?.[0];
+  const credentials = [...(p.certification ?? []), ...(p.license ?? [])];
 
   return (
     <>
-      <header className="page-hero">
-        <div className="container">
-          <p className="eyebrow">Professional profile</p>
-          <h1>{s.honorific} {s.fullName}<em>{s.postNominals ? `, ${s.postNominals}` : ''}</em></h1>
-          <p className="lede">{s.title} · {s.specialty}</p>
-        </div>
-      </header>
-
-      <section className="section">
-        <div className="container about-intro">
-          <figure className="portrait">
-            <div className="frame"><Img media={portrait} alt={displayName(s)} sizes="(min-width: 960px) 35vw, 100vw" priority /></div>
-            <figcaption>{[s.clinic, s.location].filter(Boolean).join(' · ')}</figcaption>
-          </figure>
-          <div>
-            <p className="eyebrow plain">Biography</p>
-            <div className="prose" style={{ marginTop: '1.5rem' }} dangerouslySetInnerHTML={{ __html: s.bioHtml || `<p>${s.intro}</p>` }} />
+      <section className="page-head">
+        <div className="container about-top">
+          <div className="about-photo rise"><Img media={photo} alt={displayName(s)} sizes="380px" priority /></div>
+          <div className="rise" style={{ ['--delay' as string]: '0.1s' }}>
+            <span className="kicker">About</span>
+            <h1>{s.honorific} {s.fullName}{s.postNominals && <em>, {s.postNominals}</em>}</h1>
+            <p className="lede">{s.title} · {s.specialty}</p>
+            <div className="about-bio" style={{ marginTop: '1.75rem' }} dangerouslySetInnerHTML={{ __html: bio.slice(0, 2).join('') }} />
             <div className="facts">
-              {current && <div className="fact"><div className="k">Current practice</div><div className="v">{current.organization}<small>{current.title}</small></div></div>}
-              {residency && <div className="fact"><div className="k">Residency</div><div className="v">Obstetrics &amp; Gynecology<small>{residency.organization}</small></div></div>}
-              {(profile.license?.length ?? 0) > 0 && <div className="fact"><div className="k">Licensure</div><div className="v">{profile.license!.map((l) => l.organization || l.title).join(' · ')}<small>{profile.license!.map((l) => l.title).join(' · ')}</small></div></div>}
-              {(profile.language?.length ?? 0) > 0 && <div className="fact"><div className="k">Languages</div><div className="v">{profile.language!.map((l) => l.title).join(' · ')}<small>{profile.language!.map((l) => `${l.title} (${l.period.toLowerCase()})`).join(', ')}</small></div></div>}
+              {current && <div className="fact"><span>Practice</span><strong>{current.organization}</strong></div>}
+              {(p.license?.length ?? 0) > 0 && <div className="fact"><span>Licensed</span><strong>{p.license!.map((l) => l.organization || l.title).join(' · ')}</strong></div>}
+              {(p.language?.length ?? 0) > 0 && <div className="fact"><span>Languages</span><strong>{p.language!.map((l) => l.title).join(' · ')}</strong></div>}
             </div>
-            <nav className="about-nav" aria-label="Profile sections">
-              {sections.map((x) => <a key={x.key} href={`#${x.key}`} className="tag">{x.label}</a>)}
-            </nav>
           </div>
         </div>
       </section>
 
-      <section className="section" style={{ background: 'var(--surface)' }}>
-        <div className="container-narrow">
-          {sections.map((sec) => {
-            const items = profile[sec.key]!;
-            return (
-              <section key={sec.key} id={sec.key} className="profile-section" data-reveal>
-                <h2>{sec.label} <span className="count">{String(items.length).padStart(2, '0')}</span></h2>
-                {sec.key === 'language' || sec.key === 'license' ? (
-                  <ul className="chip-list">{items.map((i) => <li key={i.id}>{i.title}{(i.period || i.organization) && <small>{i.period || i.organization}</small>}</li>)}</ul>
-                ) : sec.key === 'focus' ? (
-                  <div className="focus-grid" style={{ gridTemplateColumns: '1fr' }}>
-                    {items.map((i) => <div key={i.id} className="focus-item" style={{ padding: '1.25rem 0', borderTop: '1px solid var(--line)', borderLeft: 0 }}><h3>{i.title}</h3><p>{i.description}</p></div>)}
+      <section className="section-sm" style={{ paddingTop: 0 }}>
+        <div className="container info-grid">
+          {(p.experience?.length ?? 0) > 0 && <Card id="experience" icon="briefcase" title="Experience"><Rows items={p.experience!} /></Card>}
+          {(p.education?.length ?? 0) > 0 && <Card id="education" icon="grad" title="Education"><Rows items={p.education!} /></Card>}
+          {credentials.length > 0 && <Card id="credentials" icon="award" title="Certification & licensure"><Rows items={credentials} /></Card>}
+          {(p.speaking?.length ?? 0) > 0 && (
+            <Card id="speaking" icon="mic" title="International speaking">
+              <ul className="rows">
+                {p.speaking!.map((i) => (
+                  <li key={i.id}>
+                    <span className="r-title">{[i.organization, i.location].filter(Boolean).join(' · ')}</span>
+                    {i.period && <span className="r-when">{i.period}</span>}
+                    {i.description && <span className="r-sub">{i.description}</span>}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+          {(p.focus?.length ?? 0) > 0 && (
+            <Card id="focus" icon="drop" title="Clinical focus" wide>
+              <div className="cards-3" style={{ gap: '1.5rem' }}>
+                {p.focus!.map((f) => (
+                  <div key={f.id}>
+                    <p className="r-title" style={{ fontWeight: 500, marginBottom: '0.6rem' }}>{f.title}</p>
+                    <p className="muted" style={{ fontSize: '0.9375rem' }}>{f.description}</p>
                   </div>
-                ) : TIMELINE.has(sec.key) ? (
-                  <ol className="timeline">
-                    {items.map((i) => (
-                      <li key={i.id} className="timeline-item">
-                        <span className="timeline-period">{i.period}</span>
-                        <div>
-                          <p className="timeline-title">{i.title}</p>
-                          {(i.organization || i.location) && <p className="timeline-org">{i.organization}{i.location && <span className="loc">{i.organization ? ' · ' : ''}{i.location}</span>}</p>}
-                          {i.description && <p className="timeline-desc">{i.description}</p>}
-                          {i.url && <a className="link-arrow" style={{ marginTop: '0.75rem' }} href={i.url} target="_blank" rel="noopener noreferrer">Details <Icon name="external" /></a>}
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                ) : null}
-              </section>
-            );
-          })}
+                ))}
+              </div>
+            </Card>
+          )}
+          {(p.training?.length ?? 0) > 0 && (
+            <Card id="training" icon="book" title="Physician training" wide>
+              {p.training!.map((t) => (
+                <div key={t.id}>
+                  <p className="muted" style={{ fontSize: '0.875rem', marginBottom: '0.75rem' }}>{t.title}{t.period ? ` · ${t.period}` : ''}</p>
+                  <ul className="chips">{t.organization.split(/\s*·\s*/).filter(Boolean).map((o) => <li key={o}>{o}</li>)}</ul>
+                </div>
+              ))}
+            </Card>
+          )}
+          {(p.membership?.length ?? 0) > 0 && <Card id="memberships" icon="award" title="Memberships"><Rows items={p.membership!} /></Card>}
+          {(p.award?.length ?? 0) > 0 && <Card id="awards" icon="award" title="Awards"><Rows items={p.award!} /></Card>}
         </div>
       </section>
 
-      <section className="cta-band section-tight">
-        <div className="container cta-inner">
-          <h2>See the <em>lectures</em> behind the profile.</h2>
-          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <Link href="/lectures" className="btn">Lecture library <Icon name="arrow" /></Link>
-            <Link href="/research" className="btn btn-ghost">Academic portfolio</Link>
+      <section className="section-sm">
+        <div className="container">
+          <div className="cta">
+            <div><h2>See her <em>lectures</em></h2><p>Congress presentations, ready to view or present.</p></div>
+            <div className="actions"><Link href="/lectures" className="btn btn-light">View lectures</Link><Link href="/contact" className="btn btn-outline">Contact</Link></div>
           </div>
         </div>
       </section>

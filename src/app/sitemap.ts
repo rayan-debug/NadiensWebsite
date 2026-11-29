@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 const d = (s: string | null | undefined) => (s ? new Date(s.replace(' ', 'T') + 'Z') : new Date());
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const pages = ['', '/about', '/lectures', '/articles', '/questions', '/research', '/contact'].map((p) => ({ url: absoluteUrl(p || '/'), changeFrequency: 'weekly' as const, priority: p === '' ? 1 : 0.8 }));
+  const pages = ['', '/about', '/lectures', '/articles', '/questions', '/contact'].map((p) => ({ url: absoluteUrl(p || '/'), changeFrequency: 'weekly' as const, priority: p === '' ? 1 : 0.8 }));
   return [
     ...pages,
     ...(await listLectures()).map((l) => ({ url: absoluteUrl(`/lectures/${l.slug}`), lastModified: d(l.updated_at), priority: 0.9 })),

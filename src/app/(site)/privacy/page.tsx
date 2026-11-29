@@ -7,8 +7,8 @@ export default async function Privacy() {
   const s = await getSettings();
   return (
     <>
-      <header className="page-hero"><div className="container"><p className="eyebrow">Legal</p><h1>Privacy <em>notice</em></h1></div></header>
-      <section className="section-tight"><div className="container-narrow prose">
+      <section className="page-head"><div className="container"><span className="kicker">Legal</span><h1>Privacy <em>notice</em></h1></div></section>
+      <section className="section-sm" style={{ paddingTop: 0 }}><div className="narrow prose">
         <p className="lead">This website collects as little information as possible.</p>
         <h2>Visit statistics</h2>
         <p>We count page views per day and page. No cookies are set for visitors, and no IP addresses, device identifiers or personal data are stored for these statistics.</p>

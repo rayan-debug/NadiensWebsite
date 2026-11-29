@@ -7,8 +7,8 @@ export default async function Disclaimer() {
   const s = await getSettings();
   return (
     <>
-      <header className="page-hero"><div className="container"><p className="eyebrow">Legal</p><h1>Medical <em>disclaimer</em></h1></div></header>
-      <section className="section-tight"><div className="container-narrow prose">
+      <section className="page-head"><div className="container"><span className="kicker">Legal</span><h1>Medical <em>disclaimer</em></h1></div></section>
+      <section className="section-sm" style={{ paddingTop: 0 }}><div className="narrow prose">
         <p className="lead">{s.medicalDisclaimer}</p>
         <h2>Educational purpose</h2>
         <p>Articles, lectures, answers and other materials published on this website by {displayName(s)} are provided for general education and professional discussion. They do not constitute medical advice for any individual and do not create a doctor–patient relationship.</p>

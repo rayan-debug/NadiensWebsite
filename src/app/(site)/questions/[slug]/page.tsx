@@ -34,30 +34,28 @@ export default async function QuestionPage({ params }: Props) {
   return (
     <article>
       {!q.is_sample && <JsonLd data={{ '@context': 'https://schema.org', '@type': 'QAPage', mainEntity: { '@type': 'Question', name: q.question, answerCount: 1, acceptedAnswer: { '@type': 'Answer', text: stripHtml(q.answer_html), author: { '@type': 'Person', name: displayName(s) } } } }} />}
-      {access.preview && <div className="sample-banner">Preview — this answer is <strong>{q.status}</strong>.</div>}
-      <header className="page-hero">
-        <div className="container-narrow">
-          <p className="eyebrow"><Link href="/questions" style={{ textDecoration: 'none' }}>Questions &amp; answers</Link> · {q.category}</p>
-          <h1 style={{ maxWidth: '24ch' }}>{q.question}</h1>
+      <section className="page-head">
+        <div className="narrow">
+          <Link href="/questions" className="more" style={{ fontSize: '0.875rem' }}><Icon name="arrow-left" /> Questions &amp; answers</Link>
+          <h1 style={{ fontSize: 'clamp(2.2rem, 1.6rem + 2.4vw, 3.4rem)' }}>{q.question}</h1>
         </div>
-      </header>
-      <div className="container-narrow section-tight">
-        {q.is_sample ? <div className="notice" role="note" style={{ marginBottom: '2rem' }}><Icon name="info" /><span><strong>Sample answer</strong> drafted from lecture material, pending Dr. {s.fullName.split(' ').slice(-1)[0]}’s review.</span></div> : null}
-        <p className="eyebrow plain" style={{ marginBottom: '1rem' }}>Answered by {displayName(s)}</p>
+      </section>
+      <div className="narrow" style={{ paddingBottom: '4rem' }}>
+        {q.is_sample ? <div className="notice" role="note" style={{ marginBottom: '1.5rem' }}><Icon name="info" /><span>Draft answer, pending Dr. {s.fullName.split(' ').slice(-1)[0]}’s review.</span></div> : null}
         <div className="prose" dangerouslySetInnerHTML={{ __html: q.answer_html }} />
         {(relArticles.length > 0 || relLectures.length > 0) && (
-          <ul className="file-list" style={{ maxWidth: 'var(--max-text)' }}>
-            {relArticles.map((a) => <li key={'a' + a!.id}><Link href={`/articles/${a!.slug}`}><span>{a!.title}</span><span className="ft">Article</span></Link></li>)}
-            {relLectures.map((l) => <li key={'l' + l!.id}><Link href={`/lectures/${l!.slug}`}><span>{l!.title}</span><span className="ft">Lecture</span></Link></li>)}
+          <ul className="files" style={{ marginTop: '2rem' }}>
+            {relArticles.map((a) => <li key={'a' + a!.id}><Link href={`/articles/${a!.slug}`}>{a!.title} <small>Article</small></Link></li>)}
+            {relLectures.map((l) => <li key={'l' + l!.id}><Link href={`/lectures/${l!.slug}`}>{l!.title} <small>Lecture</small></Link></li>)}
           </ul>
         )}
-        <div className="disclaimer-box">{s.medicalDisclaimer} Please do not send personal medical information through this website.</div>
         <div style={{ marginTop: '2rem' }}><Share url={absoluteUrl(`/questions/${q.slug}`)} title={q.question} /></div>
+        <p className="fineprint">{s.medicalDisclaimer} Please do not send personal medical information through this website.</p>
         {more.length > 0 && (
-          <section style={{ marginTop: 'var(--space-8)' }}>
-            <p className="eyebrow">More on {q.category}</p>
-            <ul className="file-list">{more.map((m) => <li key={m.id}><Link href={`/questions/${m.slug}`}><span>{m.question}</span><Icon name="arrow" width={14} height={14} /></Link></li>)}</ul>
-          </section>
+          <div style={{ marginTop: '3rem' }}>
+            <span className="kicker">More on {q.category}</span>
+            <div className="qa-list" style={{ marginTop: '1rem' }}>{more.map((m) => <Link key={m.id} href={`/questions/${m.slug}`} className="qa-item" style={{ display: 'block', padding: '1rem 1.35rem', textDecoration: 'none' }}>{m.question}</Link>)}</div>
+          </div>
         )}
       </div>
     </article>

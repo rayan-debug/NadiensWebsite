@@ -5,35 +5,31 @@ import { Icon, socialIcon } from '@/components/Icon';
 
 export async function generateMetadata(): Promise<Metadata> {
   const s = await getSettings();
-  return { title: 'Contact & speaking', description: `Speaking, congress and professional inquiries for ${displayName(s)}.`, alternates: { canonical: '/contact' } };
+  return { title: 'Contact', description: `Speaking, congress and professional inquiries for ${displayName(s)}.`, alternates: { canonical: '/contact' } };
 }
 
 export default async function ContactPage() {
   const s = await getSettings();
   return (
     <>
-      <header className="page-hero">
+      <section className="page-head">
         <div className="container">
-          <p className="eyebrow">Contact &amp; professional links</p>
-          <h1>Speaking, training <em>&amp;</em> collaboration</h1>
-          <p className="lede">For congress invitations, workshops, physician training and media. This website does not offer appointment booking or personal medical advice.</p>
+          <span className="kicker">Contact</span>
+          <h1>Let’s <em>talk</em></h1>
+          <p className="lede">For congress invitations, workshops, physician training and media. Patients: please contact the clinic directly.</p>
         </div>
-      </header>
-      <section className="section">
+      </section>
+      <section className="section-sm" style={{ paddingTop: 0 }}>
         <div className="container contact-grid">
-          <div>
-            <ul className="contact-list">
-              {s.speakingEmail && <li><span className="k">Speaking &amp; congress inquiries</span><a href={`mailto:${s.speakingEmail}`}>{s.speakingEmail}</a></li>}
-              {s.email && s.email !== s.speakingEmail && <li><span className="k">Professional email</span><a href={`mailto:${s.email}`}>{s.email}</a></li>}
-              {s.clinic && <li><span className="k">Clinical affiliation</span>{s.clinicUrl ? <a href={s.clinicUrl} target="_blank" rel="noopener noreferrer">{s.clinic}</a> : <span className="v">{s.clinic}</span>}{s.location && <span style={{ color: 'var(--muted)' }}>{s.location}</span>}</li>}
-              {s.socials.map((x) => (
-                <li key={x.url}><span className="k">{x.label}</span><a href={x.url} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem' }}><Icon name={socialIcon(x.label)} width={20} height={20} />{x.handle}</a></li>
-              ))}
-            </ul>
-            <p style={{ marginTop: '2rem', color: 'var(--muted)', fontSize: 'var(--step--1)', maxWidth: '30rem' }}>Patients looking for a consultation should contact the clinic directly. Messages sent through this website are not monitored for urgent or medical matters.</p>
+          <div className="contact-cards">
+            {s.speakingEmail && <a className="contact-card" href={`mailto:${s.speakingEmail}`}><span className="ic"><Icon name="mail" /></span><div><span>Email</span><strong>{s.speakingEmail}</strong></div></a>}
+            {s.clinic && <div className="contact-card"><span className="ic"><Icon name="pin" /></span><div><span>Practice</span><strong>{[s.clinic, s.location].filter(Boolean).join(', ')}</strong></div></div>}
+            {s.socials.map((x) => (
+              <a key={x.url} className="contact-card" href={x.url} target="_blank" rel="noopener noreferrer"><span className="ic"><Icon name={socialIcon(x.label)} /></span><div><span>{x.label}</span><strong>{x.handle}</strong></div></a>
+            ))}
           </div>
-          <div>
-            <p className="eyebrow plain" style={{ marginBottom: '1.5rem' }}>Send a professional inquiry</p>
+          <div className="form-card">
+            <h2 style={{ fontSize: '1.75rem', marginBottom: '1.25rem' }}>Send a message</h2>
             <InquiryForm />
           </div>
         </div>

@@ -8,58 +8,30 @@ export function lectureWhen(l: Lecture) {
   return l.event_date_label || (l.event_date ? formatDate(l.event_date) : '');
 }
 
-export function LectureMeta({ l }: { l: Lecture }) {
-  const parts = [l.event_name, l.location, lectureWhen(l)].filter(Boolean);
-  if (!parts.length) parts.push(l.topic || 'Lecture');
-  return <p className="lecture-meta">{parts.map((p) => <span key={p}>{p}</span>)}</p>;
-}
-
-export function LectureFeature({ l, cover, flip, priority }: { l: Lecture; cover: Media | null; flip?: boolean; priority?: boolean }) {
-  return (
-    <Link href={`/lectures/${l.slug}`} className={`lecture-feature${flip ? ' flip' : ''}`} data-reveal>
-      <div className="lecture-cover">
-        <Img media={cover} alt={`${l.title} — cover`} sizes="(min-width: 900px) 60vw, 100vw" priority={priority} />
-        <span className="play"><Icon name="present" width={14} height={14} /> View lecture</span>
-      </div>
-      <div>
-        <LectureMeta l={l} />
-        <h3 className="lecture-title">{l.title}</h3>
-        {l.subtitle && <p className="lecture-subtitle">{l.subtitle}</p>}
-        {l.summary && <p className="lecture-summary">{l.summary}</p>}
-        <span className="link-arrow">Open the lecture <Icon name="arrow" /></span>
-      </div>
-    </Link>
-  );
-}
-
 export function LectureCard({ l, cover }: { l: Lecture; cover: Media | null }) {
+  const meta = [l.event_name, lectureWhen(l)].filter(Boolean).join(' · ') || l.topic;
   return (
-    <Link href={`/lectures/${l.slug}`} className="card-link">
-      <div className="lecture-cover">
-        <Img media={cover} alt={`${l.title} — cover`} sizes="(min-width: 1100px) 33vw, (min-width: 700px) 50vw, 100vw" />
-        <span className="play"><Icon name="present" width={14} height={14} /> View</span>
+    <Link href={`/lectures/${l.slug}`} className="lecture-card">
+      <div className="cover">
+        <Img media={cover} alt="" sizes="(min-width: 1100px) 380px, (min-width: 700px) 50vw, 100vw" />
+        {(l.pdf_media_id || l.deck_url) && <span className="badge"><Icon name="present" /> Presentation</span>}
       </div>
-      <LectureMeta l={l} />
-      <h3>{l.title}</h3>
-      {l.summary && <p>{l.summary}</p>}
+      <div style={{ display: 'grid', gap: '0.35rem' }}>
+        {meta && <p className="meta">{meta}</p>}
+        <h3>{l.title}</h3>
+        {l.subtitle && <p className="sub">{l.subtitle}</p>}
+      </div>
     </Link>
   );
 }
 
-export function ArticleCard({ a, cover, lead, sizes }: { a: Article; cover: Media | null; lead?: boolean; sizes?: string }) {
+export function ArticleCard({ a, cover }: { a: Article; cover: Media | null }) {
   return (
-    <Link href={`/articles/${a.slug}`} className={`article-card${lead ? ' lead' : ''}`} data-reveal>
-      <div className="thumb"><Img media={cover} alt="" sizes={sizes ?? '(min-width: 960px) 33vw, 100vw'} /></div>
-      <div className="stack" style={{ display: 'grid', gap: '0.6rem' }}>
-        <p className="meta-line">
-          {a.category && <span>{a.category}</span>}
-          {a.category && <span className="dot" />}
-          <span>{a.reading_minutes} min read</span>
-          {a.is_sample ? <><span className="dot" /><span>Sample</span></> : null}
-        </p>
-        <h3>{a.title}</h3>
-        {a.excerpt && <p className="excerpt">{a.excerpt}</p>}
-      </div>
+    <Link href={`/articles/${a.slug}`} className="article-card">
+      <div className="thumb"><Img media={cover} alt="" sizes="(min-width: 1100px) 380px, (min-width: 700px) 50vw, 100vw" /></div>
+      <p className="meta">{a.category && <span>{a.category}</span>}<span>{a.reading_minutes} min read</span></p>
+      <h3>{a.title}</h3>
+      {a.excerpt && <p>{a.excerpt}</p>}
     </Link>
   );
 }

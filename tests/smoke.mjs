@@ -40,7 +40,7 @@ try {
   }
 
   // ---------------------------------------------------------------- public
-  for (const p of ['/', '/about', '/lectures', '/lectures/the-majora-code', '/articles', '/questions', '/research', '/contact']) {
+  for (const p of ['/', '/about', '/lectures', '/lectures/the-majora-code', '/articles', '/questions', '/contact']) {
     const r = await page.goto(BASE + p);
     check(`public ${p}`, r.status() === 200);
   }
@@ -50,8 +50,10 @@ try {
 
   // lecture search filter
   await page.goto(BASE + '/lectures');
-  await page.fill('input[type=search]', 'majora');
-  check('lecture search filters', (await page.locator('.card-grid .card-link').count()) === 1);
+  check('lecture library lists the lectures', (await page.locator('.lecture-card').count()) >= 3);
+  await page.goto(BASE + '/questions');
+  await page.fill('input[type=search]', 'darker');
+  check('Q&A search filters', (await page.locator('.qa-item').count()) === 1);
 
   // contact form: validation then success
   await page.goto(BASE + '/contact');

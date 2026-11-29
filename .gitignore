@@ -9,5 +9,3 @@ backups/
 next-env.d.ts
 public/pdfjs/
 .DS_Store
-.static-data/
-.static-server.log

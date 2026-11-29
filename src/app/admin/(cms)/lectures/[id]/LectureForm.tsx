@@ -92,7 +92,7 @@ export function LectureForm({ lecture: l, media, resources: initialResources, to
       </div>
 
       <aside style={{ display: 'grid', gap: 18 }}>
-        <PublishBar status={l?.status ?? null} previewHref={l ? `/lectures/${l.slug}` : null} presentHref={l && (media.pdf || l.deck_url) ? `/present/${l.slug}${l.deck_url ? '/deck' : ''}` : null} />
+        <PublishBar status={l?.status ?? null} previewHref={l ? `/lectures/${l.slug}` : null} presentHref={l && (media.pdf || l.deck_url) ? `/present/${l.slug}${l.deck_url ? '?mode=deck' : ''}` : null} />
         <section className="adm-panel"><div className="adm-panel-body adm-form">
           <div className="f"><label htmlFor="topic">Topic</label><input id="topic" name="topic" list="topics" defaultValue={l?.topic} placeholder="e.g. Injectables" /><datalist id="topics">{topics.map((t) => <option key={t} value={t} />)}</datalist><span className="help">Used for the topic filter.</span></div>
           <div className="f"><label htmlFor="tags">Tags</label><input id="tags" name="tags" defaultValue={l?.tags} placeholder="Comma separated" /></div>

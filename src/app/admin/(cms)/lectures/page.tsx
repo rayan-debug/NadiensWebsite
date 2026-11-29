@@ -47,7 +47,7 @@ export default async function LecturesAdmin({ searchParams }: Props) {
                     <td style={{ fontSize: 12.5, color: 'var(--a-ink-2)' }}>{[l.pdf_media_id && 'PDF', l.pptx_media_id && 'PPTX', l.deck_url && 'Interactive', (l.video_url || l.video_media_id) && 'Video'].filter(Boolean).join(' · ') || '—'}</td>
                     <td><StatusPill status={l.status} /> {l.featured ? <span className="pill star">★ Featured</span> : null}</td>
                     <td className="actions">
-                      {(l.pdf_media_id || l.deck_url) && <a className="adm-btn ghost sm" href={`/present/${l.slug}${l.deck_url ? '/deck' : ''}`} target="_blank" rel="noopener" title="Present"><Icon name="present" /></a>}{' '}
+                      {(l.pdf_media_id || l.deck_url) && <a className="adm-btn ghost sm" href={`/present/${l.slug}${l.deck_url ? '?mode=deck' : ''}`} target="_blank" rel="noopener" title="Present"><Icon name="present" /></a>}{' '}
                       <Link className="adm-btn ghost sm" href={`/admin/lectures/${l.id}`}>Edit</Link>
                     </td>
                   </tr>

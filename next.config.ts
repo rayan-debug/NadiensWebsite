@@ -9,8 +9,6 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  // Set only for the GitHub Pages snapshot, which lives under /<repo-name>/.
-  basePath: process.env.NEXT_BASE_PATH || undefined,
   poweredByHeader: false,
   serverExternalPackages: ['better-sqlite3', 'sharp'],
   async headers() {

@@ -43,7 +43,7 @@ export default async function LecturePage({ params }: Props) {
   const others = listLectures().filter((x) => x.id !== l.id).slice(0, 3);
   const otherMedia = getMediaMany(others.map((o) => o.cover_media_id));
   const canPresent = !!(pdf || l.deck_url);
-  const presentHref = l.deck_url ? `/present/${l.slug}/deck` : `/present/${l.slug}`;
+  const presentHref = l.deck_url ? `/present/${l.slug}?mode=deck` : `/present/${l.slug}`;
   const youtube = /(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{11})/.exec(l.video_url)?.[1];
   const vimeo = /vimeo\.com\/(\d+)/.exec(l.video_url)?.[1];
 

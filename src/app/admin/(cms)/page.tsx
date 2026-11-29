@@ -79,7 +79,7 @@ export default async function Dashboard() {
                     <td className="title-cell"><Link href={`/admin/lectures/${l.id}`}>{l.title}</Link><small>{[l.event_name, l.event_date_label].filter(Boolean).join(' · ') || l.topic}</small></td>
                     <td><StatusPill status={l.status} /></td>
                     <td className="actions">
-                      {(l.pdf_media_id || l.deck_url) ? <a className="adm-btn sm" href={`/present/${l.slug}${l.deck_url ? '/deck' : ''}`} target="_blank" rel="noopener"><Icon name="present" /> Present</a> : <span className="help">Add slides</span>}
+                      {(l.pdf_media_id || l.deck_url) ? <a className="adm-btn sm" href={`/present/${l.slug}${l.deck_url ? '?mode=deck' : ''}`} target="_blank" rel="noopener"><Icon name="present" /> Present</a> : <span className="help">Add slides</span>}
                     </td>
                   </tr>
                 ))}

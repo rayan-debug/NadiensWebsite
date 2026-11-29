@@ -42,6 +42,7 @@ export async function getSettings(): Promise<SiteSettings> {
   const rows = await (await db()).all<{ key: string; value: string }>('SELECT key, value FROM settings');
   const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const r of rows) {
+    if (r.key === 'importLock') continue;
     try { out[r.key] = JSON.parse(r.value); } catch { /* ignore corrupt value */ }
   }
   return out as unknown as SiteSettings;

@@ -368,3 +368,28 @@ export async function importStarterContent(): Promise<{ imported: boolean; reaso
   log.info('seeding_finished');
   return { imported: true };
 }
+
+/**
+ * Loads the starter content automatically the first time the site is visited
+ * with an empty database. Only one server instance runs it at a time (a lock
+ * row in settings, which expires after 10 minutes in case an instance dies).
+ */
+export async function autoImportIfEmpty(): Promise<void> {
+  if (await hasContent()) return;
+  const conn = await db();
+  const now = Date.now();
+  const got = await conn.one(
+    `INSERT INTO settings (key, value) VALUES ('importLock', ?) ON CONFLICT (key)
+     DO UPDATE SET value = excluded.value WHERE settings.value::bigint < ? RETURNING key`,
+    [String(now), now - 10 * 60_000],
+  );
+  if (!got) return; // another instance is importing
+  try {
+    const r = await importStarterContent();
+    log.info('auto_import', { imported: r.imported, reason: r.reason });
+  } catch (e) {
+    log.error('auto_import_failed', { error: String(e), stack: (e as Error).stack });
+  } finally {
+    await conn.run("DELETE FROM settings WHERE key = 'importLock'").catch(() => {});
+  }
+}

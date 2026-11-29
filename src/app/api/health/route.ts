@@ -12,6 +12,8 @@ export async function GET() {
     database: { configured: !!(process.env.DATABASE_URL || process.env.POSTGRES_URL), connected: false },
     storage: { blobConnected: USE_BLOB, onVercel: !!process.env.VERCEL },
     adminAccountConfigured: !!(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD),
+    adminEmailSet: !!process.env.ADMIN_EMAIL?.trim(),
+    adminPasswordSet: !!process.env.ADMIN_PASSWORD,
     siteUrl: process.env.SITE_URL || null,
   };
   try {

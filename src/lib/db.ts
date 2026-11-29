@@ -313,6 +313,12 @@ const MIGRATIONS: string[] = [
   UPDATE lectures SET featured = 1, updated_at = ${NOW} WHERE slug = 'the-intimate-ecosystem';
   UPDATE settings SET value = '""' WHERE key = 'philosophySource' AND value LIKE '%Tissue-Specific%';
   `,
+  /* 003 — The Intimate Ecosystem is now hosted on the site itself (public/decks/intimate-ecosystem). */ `
+  UPDATE lectures SET deck_url = '/decks/intimate-ecosystem/index.html',
+    resources = '[{"label":"Illustration plates","url":"/decks/intimate-ecosystem/art/index.html"}]',
+    updated_at = ${NOW}
+  WHERE slug = 'the-intimate-ecosystem' AND deck_url LIKE 'https://rayan-debug.github.io/%';
+  `,
 ];
 
 async function appliedVersions(client: { query: Pool['query'] }): Promise<Set<number> | null> {

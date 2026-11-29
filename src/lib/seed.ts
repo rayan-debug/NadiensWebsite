@@ -211,8 +211,8 @@ export async function importStarterContent(): Promise<{ imported: boolean; reaso
     cover_media_id: art['10'] ?? null,
     pdf_media_id: null,
     pptx_media_id: null,
-    deck_url: 'https://rayan-debug.github.io/The-Intimate-Ecosystem/',
-    resources: JSON.stringify([{ label: 'Illustration plates', url: 'https://rayan-debug.github.io/The-Intimate-Ecosystem/art/' }]),
+    deck_url: '/decks/intimate-ecosystem/index.html',
+    resources: JSON.stringify([{ label: 'Illustration plates', url: '/decks/intimate-ecosystem/art/index.html' }]),
     featured: 1,
     seo_description: 'The Intimate Ecosystem — an international masterclass by Dr. Nadeen Kabboura, from normal anatomy to regenerative aesthetics.',
   });

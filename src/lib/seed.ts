@@ -10,8 +10,8 @@ import { readingMinutes } from './format';
 
 /*
  * First-run content. Everything here comes from Dr. Kabboura's International
- * Faculty CV and from her own lecture material (The Majora Code, Tissue-Specific
- * Intimate Medicine, The Intimate Ecosystem). Articles and Q&A are marked
+ * Faculty CV and from her own lecture material (The Majora Code and The
+ * Intimate Ecosystem). Articles and Q&A are marked
  * is_sample = 1: they are drafts adapted from her lectures for layout review and
  * show a "pending review" note on the public site until she edits or replaces them.
  */
@@ -81,7 +81,7 @@ export async function importStarterContent(): Promise<{ imported: boolean; reaso
     ],
     philosophyQuote:
       'Intimate treatment must be tissue-specific, indication-driven and biologically rational — not product- or device-driven.',
-    philosophySource: 'From the lecture “Tissue-Specific Intimate Medicine”',
+    philosophySource: '',
     location: 'Khobar, Saudi Arabia',
     clinic: 'Bright Clinics',
     clinicUrl: '',
@@ -148,9 +148,6 @@ export async function importStarterContent(): Promise<{ imported: boolean; reaso
   /* ---------------------------------------------------------------- lectures */
   const majoraCover = await ingestSeed('lectures/majora-code/cover.png', 'The Majora Code — title slide', 'Title slide of The Majora Code');
   const majoraPdf = await ingestSeed('lectures/majora-code/The-Majora-Code.pdf', 'The Majora Code — slides (PDF)');
-  const tsimCover = await ingestSeed('lectures/tissue-specific/cover.png', 'Tissue-Specific Intimate Medicine — title slide', 'Title slide of Tissue-Specific Intimate Medicine');
-  const tsimPdf = await ingestSeed('lectures/tissue-specific/Tissue-Specific-Intimate-Medicine.pdf', 'Tissue-Specific Intimate Medicine — slides (PDF)');
-  const tsimPptx = await ingestSeed('lectures/tissue-specific/Tissue-Specific-Intimate-Medicine.pptx', 'Tissue-Specific Intimate Medicine — PowerPoint');
 
   const lectureSql = (
     `INSERT INTO lectures (slug, title, subtitle, summary, description_html, event_name, event_date, event_date_label, location, topic, tags,
@@ -191,36 +188,6 @@ export async function importStarterContent(): Promise<{ imported: boolean; reaso
   });
 
   await lecture.run({
-    slug: 'tissue-specific-intimate-medicine',
-    title: 'Tissue-Specific Intimate Medicine',
-    subtitle: 'Contemporary functional, aesthetic and regenerative gynaecology',
-    summary: 'One message, defended across fourteen slides: intimate treatment must be tissue-specific, indication-driven and biologically rational — not product- or device-driven.',
-    description_html: [
-      '<p class="lead">Keratinised skin and vestibular mucosa sit centimetres apart and behave like different organs. This lecture builds a treatment logic from that single anatomical fact.</p>',
-      '<h2>What the lecture covers</h2>',
-      '<ul><li>The spectrum of normal variation, and Hart’s line as the key landmark.</li><li>Cutaneous versus mucosal tissue biology.</li><li>The inflammation–pigment cycle.</li><li>Choosing energy by the depth you intend to reach.</li><li>A therapeutic pyramid built from the foundation upward.</li><li>A framework for sequencing combination treatment.</li></ul>',
-      '<h2>Format</h2>',
-      '<p>A ten- to fifteen-minute conference lecture for a physician audience. Available as an interactive browser deck, an editable PowerPoint and a PDF, with a full bibliography.</p>',
-    ].join(''),
-    event_name: '',
-    event_date: '',
-    event_date_label: '',
-    location: '',
-    topic: 'Regenerative medicine',
-    tags: 'Pigmentation, Energy-based devices, Regenerative medicine, Intimate dermatology',
-    audience: 'Physicians',
-    duration: '10–15 minutes',
-    slide_count: 14,
-    cover_media_id: tsimCover.id,
-    pdf_media_id: tsimPdf.id,
-    pptx_media_id: tsimPptx.id,
-    deck_url: '/decks/tissue-specific/index.html',
-    resources: JSON.stringify([{ label: 'Full bibliography', url: '/decks/tissue-specific/references.html' }]),
-    featured: 1,
-    seo_description: 'Tissue-Specific Intimate Medicine — a lecture by Dr. Nadeen Kabboura on indication-driven, biologically rational intimate treatment.',
-  });
-
-  await lecture.run({
     slug: 'the-intimate-ecosystem',
     title: 'The Intimate Ecosystem',
     subtitle: 'From Normal Anatomy to Regenerative Aesthetics',
@@ -246,7 +213,7 @@ export async function importStarterContent(): Promise<{ imported: boolean; reaso
     pptx_media_id: null,
     deck_url: 'https://rayan-debug.github.io/The-Intimate-Ecosystem/',
     resources: JSON.stringify([{ label: 'Illustration plates', url: 'https://rayan-debug.github.io/The-Intimate-Ecosystem/art/' }]),
-    featured: 0,
+    featured: 1,
     seo_description: 'The Intimate Ecosystem — an international masterclass by Dr. Nadeen Kabboura, from normal anatomy to regenerative aesthetics.',
   });
 

@@ -50,7 +50,7 @@ try {
 
   // lecture search filter
   await page.goto(BASE + '/lectures');
-  check('lecture library lists the lectures', (await page.locator('.lecture-card').count()) >= 3);
+  check('lecture library lists the lectures', (await page.locator('.lecture-card').count()) >= 2);
   await page.goto(BASE + '/questions');
   await page.fill('input[type=search]', 'darker');
   check('Q&A search filters', (await page.locator('.qa-item').count()) === 1);
@@ -145,7 +145,7 @@ try {
   check('profile item appears on public profile', (await anonPage.locator(`text=Smoke Test Society ${RUN}`).count()) > 0);
 
   // ---------------------------------------------------------------- presentation mode
-  await page.goto(BASE + '/present/tissue-specific-intimate-medicine');
+  await page.goto(BASE + '/present/the-majora-code');
   await page.waitForSelector('canvas', { timeout: 30000 });
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(500);

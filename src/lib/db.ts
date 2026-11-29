@@ -307,6 +307,12 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (day, path)
   );
   `,
+  /* 002 — two lectures only: The Majora Code and The Intimate Ecosystem.
+     Tissue-Specific Intimate Medicine is archived (hidden, restorable from the CMS). */ `
+  UPDATE lectures SET status = 'archived', featured = 0, updated_at = ${NOW} WHERE slug = 'tissue-specific-intimate-medicine';
+  UPDATE lectures SET featured = 1, updated_at = ${NOW} WHERE slug = 'the-intimate-ecosystem';
+  UPDATE settings SET value = '""' WHERE key = 'philosophySource' AND value LIKE '%Tissue-Specific%';
+  `,
 ];
 
 async function appliedVersions(client: { query: Pool['query'] }): Promise<Set<number> | null> {

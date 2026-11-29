@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
-import { counts, listLectures } from '@/lib/content';
+import { counts, hasContent, listLectures } from '@/lib/content';
+import { ImportStarter } from '@/components/admin/ImportStarter';
 import { db } from '@/lib/db';
 import { Icon } from '@/components/Icon';
 import { StatusPill } from '@/components/admin/Pill';
@@ -10,17 +11,18 @@ export const metadata = { title: 'Dashboard' };
 
 export default async function Dashboard() {
   const user = await requireUser();
-  const c = counts();
-  const conn = db();
-  const activity = conn.prepare('SELECT a.*, u.name FROM activity a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 10').all() as { id: number; action: string; entity: string; label: string; at: string; name: string | null }[];
-  const drafts = conn.prepare(`
+  const c = await counts();
+  const conn = await db();
+  const activity = await conn.all<{ id: number; action: string; entity: string; label: string; at: string; name: string | null }>('SELECT a.*, u.name FROM activity a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 10');
+  const drafts = await conn.all<{ t: string; id: number; title: string; updated_at: string }>(`
     SELECT 'lectures' t, id, title, updated_at FROM lectures WHERE status = 'draft'
     UNION ALL SELECT 'articles', id, title, updated_at FROM articles WHERE status = 'draft'
     UNION ALL SELECT 'questions', id, question, updated_at FROM questions WHERE status = 'draft'
     UNION ALL SELECT 'research', id, title, updated_at FROM research WHERE status = 'draft'
-    ORDER BY updated_at DESC LIMIT 8`).all() as { t: string; id: number; title: string; updated_at: string }[];
-  const samples = (conn.prepare('SELECT (SELECT COUNT(*) FROM articles WHERE is_sample = 1) + (SELECT COUNT(*) FROM questions WHERE is_sample = 1) n').get() as { n: number }).n;
-  const days = conn.prepare("SELECT day, SUM(views) v FROM page_views WHERE day >= date('now', '-29 days') GROUP BY day ORDER BY day").all() as { day: string; v: number }[];
+    ORDER BY updated_at DESC LIMIT 8`);
+  const samples = (await conn.one<{ n: number }>('SELECT (SELECT COUNT(*) FROM articles WHERE is_sample = 1) + (SELECT COUNT(*) FROM questions WHERE is_sample = 1) n'))?.n ?? 0;
+  const since = new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10);
+  const days = await conn.all<{ day: string; v: number }>('SELECT day, SUM(views) v FROM page_views WHERE day >= ? GROUP BY day ORDER BY day', [since]);
   const series: number[] = [];
   for (let i = 29; i >= 0; i--) {
     const d = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10);
@@ -28,8 +30,8 @@ export default async function Dashboard() {
   }
   const total30 = series.reduce((a, b) => a + b, 0);
   const max = Math.max(1, ...series);
-  const top = conn.prepare("SELECT path, SUM(views) v FROM page_views WHERE day >= date('now', '-29 days') GROUP BY path ORDER BY v DESC LIMIT 6").all() as { path: string; v: number }[];
-  const lectures = listLectures({ status: 'any' }).filter((l) => l.status !== 'archived').slice(0, 5);
+  const top = await conn.all<{ path: string; v: number }>('SELECT path, SUM(views) v FROM page_views WHERE day >= ? GROUP BY path ORDER BY v DESC LIMIT 6', [since]);
+  const lectures = (await listLectures({ status: 'any' })).filter((l) => l.status !== 'archived').slice(0, 5);
   const hour = new Date().getUTCHours() + 3; // Gulf time
 
   return (
@@ -41,6 +43,8 @@ export default async function Dashboard() {
         </div>
         <Link href="/" target="_blank" className="adm-btn ghost"><Icon name="external" /> View website</Link>
       </div>
+
+      {!(await hasContent()) && <ImportStarter />}
 
       {samples > 0 && (
         <div className="adm-note" style={{ marginBottom: 18 }}>

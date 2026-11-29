@@ -1,5 +1,5 @@
 import { requireUser } from '@/lib/auth';
-import { db, DATA_DIR } from '@/lib/db';
+import { db } from '@/lib/db';
 import { ConfirmButton } from '@/components/admin/ui';
 import { deleteUser } from '../../actions';
 import { AccountForms } from './AccountForms';
@@ -9,8 +9,9 @@ export const metadata = { title: 'Account & security' };
 
 export default async function Account() {
   const user = await requireUser();
-  const users = db().prepare('SELECT id, email, name, role, last_login_at FROM users ORDER BY id').all() as { id: number; email: string; name: string; role: string; last_login_at: string | null }[];
-  const sessions = (db().prepare("SELECT COUNT(*) n FROM sessions WHERE user_id = ? AND expires_at > datetime('now')").get(user.id) as { n: number }).n;
+  const q = await db();
+  const users = await q.all<{ id: number; email: string; name: string; role: string; last_login_at: string | null }>('SELECT id, email, name, role, last_login_at FROM users ORDER BY id');
+  const sessions = (await q.one<{ n: number }>("SELECT COUNT(*) n FROM sessions WHERE user_id = ? AND expires_at > datetime('now')", [user.id]))?.n ?? 0;
   return (
     <>
       <div className="adm-head"><div><h1>Account &amp; security</h1><p>{user.name} · {user.email} · {user.role === 'owner' ? 'Owner' : 'Editor'} · {sessions} active session{sessions === 1 ? '' : 's'}</p></div></div>
@@ -33,7 +34,7 @@ export default async function Account() {
       <section className="adm-panel">
         <div className="adm-panel-head"><h2>Backups</h2></div>
         <div className="adm-panel-body" style={{ fontSize: 14, color: 'var(--a-ink-2)' }}>
-          All content and uploads live in <code>{DATA_DIR}</code>. The server runs <code>npm run backup</code> on a schedule (see README) to make a consistent copy of the database and files.
+          Content is stored in a Neon Postgres database, which keeps automatic point-in-time backups (restore from the Neon console). Photos, slides and videos are stored in Vercel Blob.
         </div>
       </section>
     </>

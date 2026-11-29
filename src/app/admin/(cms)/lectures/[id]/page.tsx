@@ -11,15 +11,15 @@ type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props) {
   const { id } = await params;
-  return { title: id === 'new' ? 'New lecture' : getLecture(Number(id))?.title ?? 'Lecture' };
+  return { title: id === 'new' ? 'New lecture' : await (await getLecture(Number(id)))?.title ?? 'Lecture' };
 }
 
 export default async function EditLecture({ params }: Props) {
   await requireUser();
   const { id } = await params;
-  const l = id === 'new' ? null : getLecture(Number(id));
+  const l = id === 'new' ? null : await getLecture(Number(id));
   if (id !== 'new' && !l) notFound();
-  const topics = Array.from(new Set(listLectures({ status: 'any' }).map((x) => x.topic).filter(Boolean)));
+  const topics = Array.from(new Set((await listLectures({ status: 'any' })).map((x) => x.topic).filter(Boolean)));
   return (
     <>
       <div className="adm-head">
@@ -32,7 +32,7 @@ export default async function EditLecture({ params }: Props) {
       <LectureForm
         lecture={l}
         topics={topics}
-        media={{ cover: summarize(getMedia(l?.cover_media_id)), pdf: summarize(getMedia(l?.pdf_media_id)), pptx: summarize(getMedia(l?.pptx_media_id)), video: summarize(getMedia(l?.video_media_id)) }}
+        media={{ cover: summarize(await getMedia(l?.cover_media_id)), pdf: summarize(await getMedia(l?.pdf_media_id)), pptx: summarize(await getMedia(l?.pptx_media_id)), video: summarize(await getMedia(l?.video_media_id)) }}
         resources={parseJson(l?.resources, [])}
       />
     </>

@@ -11,56 +11,46 @@ It is not a clinic site and has no appointment booking.
 | | |
 |---|---|
 | App | Next.js 16 (App Router, server actions) · React 19 · TypeScript |
-| Data | SQLite (better-sqlite3, WAL) with versioned migrations in `src/lib/db.ts` |
-| Files | Stored on disk under `DATA_DIR/uploads`, served by `/media/[id]/…` with access control and range requests |
+| Database | Postgres (Neon on Vercel) with versioned migrations in `src/lib/db.ts`, applied automatically on start |
+| Files | Vercel Blob — uploaded straight from the browser, so large PowerPoints and videos work. Locally, files go to `DATA_DIR/files` |
 | Images | sharp → responsive WebP renditions (480 / 960 / 1600 / 2400 px) at upload |
 | Editor | Tiptap (headings, lists, links, images, quotes, tables, YouTube) — sanitised server-side |
 | Slides | pdf.js presenter; interactive HTML decks in `public/decks/` |
 | Styling | Hand-written CSS with design tokens (`src/app/globals.css`, `src/app/admin/admin.css`) |
 
-One server process, one data folder: simple to run, back up and move.
+## Deploy on Vercel
+
+1. **Import** this repository in Vercel (framework: Next.js, no build settings to change).
+2. In the project, open **Storage** and add:
+   - **Neon (Postgres)** — sets `DATABASE_URL`.
+   - **Blob** — choose **Public** access — sets `BLOB_READ_WRITE_TOKEN`.
+3. In **Settings → Environment Variables** add `SITE_URL` (e.g. `https://your-project.vercel.app`, later the real domain), `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters).
+4. **Redeploy** so the new variables apply. On first start the tables are created and the owner account is made.
+5. Sign in at `/admin` and click **Import starter content** (about a minute). Then change the password under *Account & security*.
+
+Backups: Neon keeps point-in-time history (restore from the Neon console); Blob files are stored redundantly by Vercel.
 
 ## Run locally
 
 ```bash
 npm install
-cp .env.example .env.local       # set ADMIN_EMAIL and ADMIN_PASSWORD
-npm run dev                      # http://localhost:3000 — CMS at /admin
+cp .env.example .env.local    # set DATABASE_URL to any Postgres, plus ADMIN_EMAIL / ADMIN_PASSWORD
+npm run dev                   # http://localhost:3000 — CMS at /admin
 ```
 
-On first start the database is created, the owner account is made from `ADMIN_EMAIL`/`ADMIN_PASSWORD`,
-and the site is seeded from `seed/` (CV, photographs, lecture files). Seeding takes about a minute.
+Without `BLOB_READ_WRITE_TOKEN`, uploads are stored on disk under `DATA_DIR`.
 
-`npm test` runs the end-to-end smoke test (29 checks: public pages, SEO tags, login, upload
-validation, draft/publish/archive, file privacy, inquiries, profile edits, presentation mode).
-It needs Playwright and the dev server running.
-
-## Deploy
-
-Any host that runs a Node 22 server **with a persistent disk**: a small VPS, Railway, Render, Fly.io…
-(Serverless hosts such as Vercel need Postgres and object storage instead of SQLite and local files.)
-
-```bash
-docker build -t nk-site .
-docker run -p 3000:3000 -v nk-data:/app/data \
-  -e SITE_URL=https://your-domain -e ADMIN_EMAIL=… -e ADMIN_PASSWORD=… nk-site
-```
-
-Put it behind HTTPS (Caddy, Nginx or the host's proxy). Uncomment the LibreOffice line in the
-Dockerfile if you want uploaded PowerPoints converted to PDF automatically.
-
-### Backups
-
-`npm run backup` makes a consistent copy of the database and all uploads in `./backups`
-(keeps the last 14). Schedule it daily and sync `backups/` off the server.
+`npm test` runs the end-to-end smoke test (30 checks: starter import, public pages, SEO tags, login,
+upload validation, draft/publish/archive, file privacy, inquiries, profile edits, presentation mode).
+It needs Playwright and a running server.
 
 ## Security & privacy
 
 - scrypt password hashes; random session tokens stored hashed; httpOnly, SameSite=Lax cookies; 14-day expiry.
 - Login rate limiting per IP and per email; constant-time comparison.
 - Every admin page, server action and admin API checks the session on the server (`requireUser`); `src/proxy.ts` is only an early redirect.
-- Uploads: extension allow-list **and** file-signature check, per-type size limits, streamed to disk; SVG/HTML/executables refused.
-- A file is public only while published content uses it; drafts, archived items and unused uploads are served only to signed-in editors.
+- Uploads: short-lived upload tokens only for signed-in editors, extension allow-list **and** file-signature check after upload (rejected files are deleted), per-type size limits; SVG/HTML/executables refused.
+- Stored files get random, unguessable names. A file is listed and resolved through `/media/…` only while published content uses it; drafts, archived items and unused uploads resolve only for signed-in editors.
 - Rich text is sanitised (no scripts, styles or unknown iframes). JSON-LD is escaped.
 - Visitor analytics are aggregate counts per page per day — no cookies, no IPs.
 - The contact form is for professional inquiries only, warns against sharing health information, and is honeypot- and rate-limited.
@@ -69,5 +59,6 @@ Dockerfile if you want uploaded PowerPoints converted to PDF automatically.
 
 - Profile, experience, education, licensure, speaking and teaching focus come from the International Faculty CV.
 - Lectures come from the *The Majora Code* and *The Intimate Ecosystem* repositories. The Majora Code PDF was captured from the browser deck.
+- PowerPoint files are offered as downloads; presentation mode uses the PDF, so upload both.
 - Articles and Q&A are **samples** drafted from the lecture material, flagged “Sample — pending review” on the public site until edited and approved in the CMS.
 - No publications are listed: the CV does not include any, and none were invented.

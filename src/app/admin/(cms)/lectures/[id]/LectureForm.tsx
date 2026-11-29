@@ -54,8 +54,7 @@ export function LectureForm({ lecture: l, media, resources: initialResources, to
               <MediaPicker name="pdf_media_id" kind="pdf" label="Slides (PDF)" initial={media.pdf} onChange={setPdf} help="Used by presentation mode. Export from PowerPoint: File → Export → PDF." />
               <MediaPicker name="pptx_media_id" kind="presentation" label="Original PowerPoint" initial={media.pptx} onChange={setPptx} help="Offered as a download." />
             </div>
-            {pptx && !pdf && <div className="adm-note info">No PDF yet. When you save, the server will try to make one from the PowerPoint automatically{l?.conversion_status === 'unavailable' ? ' — last time this was not possible on this server, so please upload a PDF' : ''}.</div>}
-            {l?.conversion_status === 'converting' && <div className="adm-note">Converting the PowerPoint to PDF… refresh in a minute.</div>}
+            {pptx && !pdf && <div className="adm-note info">Add a PDF of the slides too — presentation mode uses the PDF. In PowerPoint: File → Export → PDF.</div>}
             <div className="f"><label htmlFor="deck_url">Interactive deck link <span className="opt">(optional)</span></label><input id="deck_url" name="deck_url" defaultValue={l?.deck_url} placeholder="/decks/… or https://…" /><Err name="deck_url" /><span className="help">A browser-based (HTML) version of the lecture, if you have one.</span></div>
           </div>
         </section>

@@ -3,8 +3,8 @@ import { getMediaMany, getSettings, listResearch, profileBySection, displayName 
 import { RESEARCH_KINDS } from '@/lib/types';
 import { Icon } from '@/components/Icon';
 
-export function generateMetadata(): Metadata {
-  const s = getSettings();
+export async function generateMetadata(): Promise<Metadata> {
+  const s = await getSettings();
   return {
     title: 'Academic portfolio',
     description: `Education, certifications, research, publications and conference participation of ${displayName(s)}.`,
@@ -15,10 +15,10 @@ export function generateMetadata(): Metadata {
 
 const kindLabel = (k: string) => RESEARCH_KINDS.find((x) => x.key === k)?.label ?? k;
 
-export default function ResearchPage() {
-  const profile = profileBySection();
-  const entries = listResearch();
-  const pdfs = getMediaMany(entries.map((e) => e.pdf_media_id));
+export default async function ResearchPage() {
+  const profile = await profileBySection();
+  const entries = await listResearch();
+  const pdfs = await getMediaMany(entries.map((e) => e.pdf_media_id));
   const publications = entries.filter((e) => ['publication', 'journal_article', 'research_project'].includes(e.kind));
   const activity = entries.filter((e) => !['publication', 'journal_article', 'research_project'].includes(e.kind));
 

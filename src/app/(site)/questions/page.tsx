@@ -5,8 +5,8 @@ import { JsonLd } from '@/components/site/JsonLd';
 import { stripHtml } from '@/lib/format';
 import { Icon } from '@/components/Icon';
 
-export function generateMetadata(): Metadata {
-  const s = getSettings();
+export async function generateMetadata(): Promise<Metadata> {
+  const s = await getSettings();
   return {
     title: 'Questions & answers',
     description: `Educational answers from ${displayName(s)} to common questions about intimate health, skin and treatments.`,
@@ -15,9 +15,9 @@ export function generateMetadata(): Metadata {
   };
 }
 
-export default function QuestionsPage() {
-  const s = getSettings();
-  const qs = listQuestions();
+export default async function QuestionsPage() {
+  const s = await getSettings();
+  const qs = await listQuestions();
   return (
     <>
       <JsonLd data={{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: qs.filter((q) => !q.is_sample).map((q) => ({ '@type': 'Question', name: q.question, acceptedAnswer: { '@type': 'Answer', text: stripHtml(q.answer_html) } })) }} />

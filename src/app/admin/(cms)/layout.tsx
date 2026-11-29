@@ -7,8 +7,8 @@ import { logout } from '../login/actions';
 
 export default async function CmsLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const s = getSettings();
-  const c = counts();
+  const s = await getSettings();
+  const c = await counts();
   return (
     <ToastProvider>
       <FlashFromUrl />

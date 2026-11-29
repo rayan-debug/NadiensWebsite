@@ -14,9 +14,9 @@ import { formatBytes } from '@/lib/format';
 type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const l = getLectureBySlug((await params).slug);
+  const l = await getLectureBySlug((await params).slug);
   if (!l || l.status !== 'published') return { title: 'Lecture', robots: { index: false } };
-  const s = getSettings();
+  const s = await getSettings();
   const desc = l.seo_description || l.summary;
   const images = l.cover_media_id ? [`/media/${l.cover_media_id}/w1600.webp`] : [`/og?title=${encodeURIComponent(l.title)}&kicker=Lecture`];
   return {
@@ -29,19 +29,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function LecturePage({ params }: Props) {
-  const l = getLectureBySlug((await params).slug);
+  const l = await getLectureBySlug((await params).slug);
   if (!l) notFound();
   const access = await canView(l.status);
   if (!access.ok) notFound();
-  const s = getSettings();
-  const media = getMediaMany([l.cover_media_id, l.pdf_media_id, l.pptx_media_id, l.video_media_id]);
+  const s = await getSettings();
+  const media = await getMediaMany([l.cover_media_id, l.pdf_media_id, l.pptx_media_id, l.video_media_id]);
   const cover = media.get(l.cover_media_id ?? 0) ?? null;
   const pdf = media.get(l.pdf_media_id ?? 0);
   const pptx = media.get(l.pptx_media_id ?? 0);
   const video = media.get(l.video_media_id ?? 0);
   const resources = parseJson<{ label: string; url: string }[]>(l.resources, []);
-  const others = listLectures().filter((x) => x.id !== l.id).slice(0, 3);
-  const otherMedia = getMediaMany(others.map((o) => o.cover_media_id));
+  const others = (await listLectures()).filter((x) => x.id !== l.id).slice(0, 3);
+  const otherMedia = await getMediaMany(others.map((o) => o.cover_media_id));
   const canPresent = !!(pdf || l.deck_url);
   const presentHref = l.deck_url ? `/present/${l.slug}?mode=deck` : `/present/${l.slug}`;
   const youtube = /(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{11})/.exec(l.video_url)?.[1];

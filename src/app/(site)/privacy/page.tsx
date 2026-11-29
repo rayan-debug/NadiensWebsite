@@ -3,8 +3,8 @@ import { getSettings, displayName } from '@/lib/content';
 
 export const metadata: Metadata = { title: 'Privacy', alternates: { canonical: '/privacy' } };
 
-export default function Privacy() {
-  const s = getSettings();
+export default async function Privacy() {
+  const s = await getSettings();
   return (
     <>
       <header className="page-hero"><div className="container"><p className="eyebrow">Legal</p><h1>Privacy <em>notice</em></h1></div></header>

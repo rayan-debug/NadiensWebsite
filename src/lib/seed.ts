@@ -1,12 +1,10 @@
 import 'server-only';
-import { copyFile, mkdtemp, rm, readdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { db } from './db';
-import { saveSettings } from './content';
-import { ingestFile, syncMediaVisibility } from './media';
-import { hashPassword } from './auth';
+import { hasContent, saveSettings } from './content';
+import { ingestBuffer, syncMediaVisibility } from './media';
 import { log } from './log';
 import { readingMinutes } from './format';
 
@@ -21,36 +19,19 @@ import { readingMinutes } from './format';
 const SEED_DIR = path.join(process.cwd(), 'seed');
 
 async function ingestSeed(rel: string, title: string, alt = '') {
-  const tmp = await mkdtemp(path.join(tmpdir(), 'nk-seed-'));
-  try {
-    const src = path.join(SEED_DIR, rel);
-    let dest = path.join(tmp, path.basename(rel));
-    if (rel.endsWith('.svg')) {
-      dest = dest.replace(/\.svg$/, '.png');
-      await sharp(src, { density: 220 }).resize({ width: 2400, withoutEnlargement: true }).flatten({ background: '#FBF8F3' }).png().toFile(dest);
-    } else {
-      await copyFile(src, dest);
-    }
-    return await ingestFile(dest, path.basename(dest), { title, alt });
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
+  const src = path.join(SEED_DIR, rel);
+  if (rel.endsWith('.svg')) {
+    const png = await sharp(src, { density: 180 }).resize({ width: 2000, withoutEnlargement: true }).flatten({ background: '#FBF8F3' }).png().toBuffer();
+    return ingestBuffer(png, path.basename(rel).replace(/\.svg$/, '.png'), { title, alt });
   }
+  return ingestBuffer(await readFile(src), path.basename(rel), { title, alt });
 }
 
-export async function seedIfEmpty() {
-  const conn = db();
-  const hasUsers = (conn.prepare('SELECT COUNT(*) n FROM users').get() as { n: number }).n > 0;
-  if (!hasUsers && process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
-    conn.prepare("INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, 'owner')")
-      .run(process.env.ADMIN_EMAIL, process.env.ADMIN_NAME || 'Site owner', await hashPassword(process.env.ADMIN_PASSWORD));
-    log.info('owner_account_created', { email: process.env.ADMIN_EMAIL });
-  } else if (!hasUsers) {
-    log.warn('no_admin_account', { hint: 'Set ADMIN_EMAIL and ADMIN_PASSWORD, then restart, to create the owner account.' });
-  }
-
-  const seeded = (conn.prepare("SELECT COUNT(*) n FROM settings WHERE key = 'fullName'").get() as { n: number }).n > 0;
-  if (seeded) return;
-  try { await readdir(SEED_DIR); } catch { log.warn('seed_dir_missing'); return; }
+/** Loads the starter content. Does nothing if a profile already exists. */
+export async function importStarterContent(): Promise<{ imported: boolean; reason?: string }> {
+  if (await hasContent()) return { imported: false, reason: 'Content already exists.' };
+  try { await readdir(SEED_DIR); } catch { return { imported: false, reason: 'The seed folder is missing from this deployment.' }; }
+  const conn = await db();
 
   log.info('seeding_started');
 
@@ -77,7 +58,7 @@ export async function seedIfEmpty() {
   }
 
   /* ---------------------------------------------------------------- settings */
-  saveSettings({
+  const settings = {
     fullName: 'Nadeen Kabboura',
     honorific: 'Dr.',
     postNominals: 'MD',
@@ -122,13 +103,11 @@ export async function seedIfEmpty() {
     seoDescription:
       'Lectures, articles and professional profile of Dr. Nadeen Kabboura, obstetrics and gynecology specialist in Khobar, Saudi Arabia, teaching functional, regenerative and aesthetic gynecology.',
     sampleBanner: true,
-  });
+  };
 
   /* ---------------------------------------------------------------- profile (CV) */
-  const item = conn.prepare(
-    `INSERT INTO profile_items (section, title, organization, location, period, description, sort_order, highlight)
-     VALUES (@section, @title, @organization, @location, @period, @description, @sort_order, @highlight)`,
-  );
+  const itemSql = `INSERT INTO profile_items (section, title, organization, location, period, description, sort_order, highlight)
+     VALUES (@section, @title, @organization, @location, @period, @description, @sort_order, @highlight)`;
   const items: Array<Partial<Record<string, string | number>> & { section: string; title: string }> = [
     { section: 'experience', title: 'Obstetrics and Gynecology Specialist', organization: 'Bright Clinics', location: 'Khobar, Saudi Arabia', period: 'Nov 2023 – Present', description: 'Functional and aesthetic gynecology practice, including surgical, injectable, regenerative and energy-based care. Department leadership experience as Head of Obstetrics and Gynecology at Bright Clinics.', highlight: 1 },
     { section: 'experience', title: 'Obstetrics and Gynecology Specialist', organization: 'AlSalam Specialist Hospital', location: 'Saudi Arabia', period: 'Oct 2022 – Oct 2023', description: 'Specialist obstetric and gynecologic care in a multidisciplinary hospital setting.' },
@@ -158,12 +137,10 @@ export async function seedIfEmpty() {
     { section: 'language', title: 'French', period: 'Good' },
   ];
   const order: Record<string, number> = {};
-  conn.transaction(() => {
-    for (const it of items) {
-      order[it.section] = (order[it.section] ?? 0) + 1;
-      item.run({ organization: '', location: '', period: '', description: '', highlight: 0, ...it, sort_order: order[it.section] });
-    }
-  })();
+  for (const it of items) {
+    order[it.section] = (order[it.section] ?? 0) + 1;
+    await conn.run(itemSql, { organization: '', location: '', period: '', description: '', highlight: 0, ...it, sort_order: order[it.section] });
+  }
 
   /* ---------------------------------------------------------------- lectures */
   const majoraCover = await ingestSeed('lectures/majora-code/cover.png', 'The Majora Code — title slide', 'Title slide of The Majora Code');
@@ -172,14 +149,15 @@ export async function seedIfEmpty() {
   const tsimPdf = await ingestSeed('lectures/tissue-specific/Tissue-Specific-Intimate-Medicine.pdf', 'Tissue-Specific Intimate Medicine — slides (PDF)');
   const tsimPptx = await ingestSeed('lectures/tissue-specific/Tissue-Specific-Intimate-Medicine.pptx', 'Tissue-Specific Intimate Medicine — PowerPoint');
 
-  const lecture = conn.prepare(
+  const lectureSql = (
     `INSERT INTO lectures (slug, title, subtitle, summary, description_html, event_name, event_date, event_date_label, location, topic, tags,
       audience, duration, slide_count, cover_media_id, pdf_media_id, pptx_media_id, deck_url, resources, featured, status, published_at, seo_description)
      VALUES (@slug, @title, @subtitle, @summary, @description_html, @event_name, @event_date, @event_date_label, @location, @topic, @tags,
-      @audience, @duration, @slide_count, @cover_media_id, @pdf_media_id, @pptx_media_id, @deck_url, @resources, @featured, 'published', datetime('now'), @seo_description)`,
+      @audience, @duration, @slide_count, @cover_media_id, @pdf_media_id, @pptx_media_id, @deck_url, @resources, @featured, 'published', datetime('now'), @seo_description)`
   );
+  const lecture = { run: (p: Record<string, unknown>) => conn.run(lectureSql, p) };
 
-  lecture.run({
+  await lecture.run({
     slug: 'the-majora-code',
     title: 'The Majora Code',
     subtitle: 'Beyond Volume: The Science, Precision & Safety of Labia Majora Hyaluronic Acid Augmentation',
@@ -209,7 +187,7 @@ export async function seedIfEmpty() {
     seo_description: 'The Majora Code — Dr. Nadeen Kabboura’s congress lecture on the science, precision and safety of labia majora hyaluronic acid augmentation.',
   });
 
-  lecture.run({
+  await lecture.run({
     slug: 'tissue-specific-intimate-medicine',
     title: 'Tissue-Specific Intimate Medicine',
     subtitle: 'Contemporary functional, aesthetic and regenerative gynaecology',
@@ -239,7 +217,7 @@ export async function seedIfEmpty() {
     seo_description: 'Tissue-Specific Intimate Medicine — a lecture by Dr. Nadeen Kabboura on indication-driven, biologically rational intimate treatment.',
   });
 
-  lecture.run({
+  await lecture.run({
     slug: 'the-intimate-ecosystem',
     title: 'The Intimate Ecosystem',
     subtitle: 'From Normal Anatomy to Regenerative Aesthetics',
@@ -270,16 +248,14 @@ export async function seedIfEmpty() {
   });
 
   /* ---------------------------------------------------------------- research (conference participation, from the CV) */
-  const research = conn.prepare(
-    `INSERT INTO research (kind, title, venue, authors, date_label, sort_date, abstract, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'published')`,
-  );
-  research.run('conference', 'The Majora Code: Beyond Volume', 'IMAG — Tunisia', 'Nadeen Kabboura', '27–28 Nov 2026', '2026-11-27', 'Invited international lecture on labia majora hyaluronic acid augmentation, with a focus on safety and complication management.');
-  research.run('conference', 'Pigmentation and aging in the bikini area', 'CGC — Tbilisi, Georgia', 'Nadeen Kabboura', 'Oct 2026', '2026-10-01', 'Invited international presentation.');
+  const research = { run: (...a: unknown[]) => conn.run(`INSERT INTO research (kind, title, venue, authors, date_label, sort_date, abstract, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'published')`, a) };
+  await research.run('conference', 'The Majora Code: Beyond Volume', 'IMAG — Tunisia', 'Nadeen Kabboura', '27–28 Nov 2026', '2026-11-27', 'Invited international lecture on labia majora hyaluronic acid augmentation, with a focus on safety and complication management.');
+  await research.run('conference', 'Pigmentation and aging in the bikini area', 'CGC — Tbilisi, Georgia', 'Nadeen Kabboura', 'Oct 2026', '2026-10-01', 'Invited international presentation.');
 
   /* ---------------------------------------------------------------- sample articles (from her lecture material) */
-  const article = conn.prepare(
+  const articleSql = (
     `INSERT INTO articles (slug, title, subtitle, excerpt, body_html, cover_media_id, cover_caption, author, category, tags, featured, status, is_sample, reading_minutes, published_at, seo_description)
-     VALUES (@slug, @title, @subtitle, @excerpt, @body_html, @cover_media_id, @cover_caption, 'Dr. Nadeen Kabboura', @category, @tags, @featured, 'published', 1, @reading_minutes, @published_at, @excerpt)`,
+     VALUES (@slug, @title, @subtitle, @excerpt, @body_html, @cover_media_id, @cover_caption, 'Dr. Nadeen Kabboura', @category, @tags, @featured, 'published', 1, @reading_minutes, @published_at, @excerpt)`
   );
   const articles = [
     {
@@ -363,15 +339,15 @@ export async function seedIfEmpty() {
     },
   ];
   for (const a of articles) {
-    article.run({ ...a, cover_media_id: a.cover ?? null, reading_minutes: readingMinutes(a.body_html) });
+    await conn.run(articleSql, { ...a, cover_media_id: a.cover ?? null, reading_minutes: readingMinutes(a.body_html) });
   }
 
   /* ---------------------------------------------------------------- sample Q&A (from her lecture material) */
-  const question = conn.prepare(
-    `INSERT INTO questions (slug, question, answer_html, category, tags, related_article_ids, featured, status, is_sample, sort_order, published_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'published', 1, ?, datetime('now'))`,
-  );
-  const artId = (slug: string) => (conn.prepare('SELECT id FROM articles WHERE slug = ?').get(slug) as { id: number }).id;
+  const questionSql = `INSERT INTO questions (slug, question, answer_html, category, tags, related_article_ids, featured, status, is_sample, sort_order, published_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'published', 1, ?, datetime('now'))`;
+  const ids: Record<string, number> = {};
+  for (const r of await conn.all<{ id: number; slug: string }>('SELECT id, slug FROM articles')) ids[r.slug] = r.id;
+  const artId = (slug: string) => ids[slug];
   const qa: [string, string, string, string, string, number[], number][] = [
     ['is-asymmetry-normal', 'Is it normal for the labia to be asymmetric?', '<p>Yes. Published ranges for labial size and shape are wide, and asymmetry is physiologic. There is no evidence-based cut-off for what counts as “abnormal.”</p><p>If something causes physical discomfort, or has changed recently, it is worth discussing with your gynecologist. Appearance alone is rarely a medical problem.</p>', 'Normal anatomy', 'Normal variation', [artId('there-is-no-perfect-vulva')], 1],
     ['why-does-the-intimate-area-darken', 'Why does the intimate area become darker?', '<p>The skin here has a thin barrier and more active pigment cells than most areas of the body. Friction, irritation and inflammation — from tight clothing, hair removal or harsh products — can trigger darkening known as post-inflammatory hyperpigmentation.</p><p>Hormonal and metabolic factors, such as insulin resistance, can contribute too. Treating the cause matters as much as treating the colour.</p>', 'Pigmentation', 'Pigmentation, Skin barrier', [artId('pigmentation-treat-the-driver')], 1],
@@ -380,8 +356,11 @@ export async function seedIfEmpty() {
     ['regenerative-versus-filler', 'What is the difference between regenerative treatment and filler?', '<p>Fillers such as hyaluronic acid add volume or hydration where they are placed. Regenerative treatments — for example platelet-rich plasma or polynucleotides — aim to stimulate the tissue’s own repair processes and improve tissue quality over time.</p><p>Which approach, if any, is appropriate depends on the specific concern and an in-person assessment.</p>', 'Regenerative medicine', 'PRP, Hyaluronic acid', [artId('structure-before-surface')], 1],
     ['is-labia-majora-filler-safe', 'Is labia majora filler safe?', '<p>Like any injectable procedure, it carries risks — from bruising and swelling to rare but serious vascular complications. Safety depends on careful patient selection, detailed anatomical knowledge, appropriate product choice, conservative technique and a clinician prepared to recognise and manage complications immediately.</p><p>A consultation should begin with what you are hoping to change, and whether augmentation is the right answer at all.</p>', 'Procedures', 'Hyaluronic acid, Safety', [], 0],
   ];
-  qa.forEach(([slug, q, a, cat, tags, rel, feat], i) => question.run(slug, q, a, cat, tags, JSON.stringify(rel), feat, i + 1));
+  for (const [i, [slug, q, a, cat, tags, rel, feat]] of qa.entries()) await conn.run(questionSql, [slug, q, a, cat, tags, JSON.stringify(rel), feat, i + 1]);
 
-  syncMediaVisibility();
+  // Settings last: their presence marks the import as complete.
+  await saveSettings(settings);
+  await syncMediaVisibility();
   log.info('seeding_finished');
+  return { imported: true };
 }

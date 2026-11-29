@@ -27,6 +27,18 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 
 try {
+  // ---------------------------------------------------------------- starter content (database starts empty)
+  {
+    const setup = await browser.newContext();
+    const sp = await setup.newPage();
+    await sp.goto(BASE + '/admin/login');
+    await sp.fill('#email', EMAIL); await sp.fill('#password', PASSWORD);
+    await sp.click('button:has-text("Sign in")'); await sp.waitForURL(BASE + '/admin');
+    const r = await sp.request.post(BASE + '/api/admin/import', { timeout: 300000 });
+    check('starter content imported (or already present)', r.status() === 200 || r.status() === 409, `HTTP ${r.status()}`);
+    await setup.close();
+  }
+
   // ---------------------------------------------------------------- public
   for (const p of ['/', '/about', '/lectures', '/lectures/the-majora-code', '/articles', '/questions', '/research', '/contact']) {
     const r = await page.goto(BASE + p);

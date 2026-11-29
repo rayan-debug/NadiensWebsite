@@ -3,8 +3,8 @@ import { getSettings, displayName } from '@/lib/content';
 
 export const metadata: Metadata = { title: 'Medical disclaimer', alternates: { canonical: '/disclaimer' } };
 
-export default function Disclaimer() {
-  const s = getSettings();
+export default async function Disclaimer() {
+  const s = await getSettings();
   return (
     <>
       <header className="page-hero"><div className="container"><p className="eyebrow">Legal</p><h1>Medical <em>disclaimer</em></h1></div></header>

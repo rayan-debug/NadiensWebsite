@@ -5,8 +5,8 @@ import { PROFILE_SECTIONS } from '@/lib/types';
 import { Img } from '@/components/Img';
 import { Icon } from '@/components/Icon';
 
-export function generateMetadata(): Metadata {
-  const s = getSettings();
+export async function generateMetadata(): Promise<Metadata> {
+  const s = await getSettings();
   return {
     title: 'Professional profile',
     description: `Biography, clinical experience, education, certifications and licensure of ${displayName(s)}, ${s.title}.`,
@@ -17,10 +17,10 @@ export function generateMetadata(): Metadata {
 
 const TIMELINE = new Set(['experience', 'education', 'certification', 'speaking', 'training', 'membership', 'award']);
 
-export default function AboutPage() {
-  const s = getSettings();
-  const profile = profileBySection();
-  const portrait = getMedia(s.aboutMediaId ?? s.portraitMediaId);
+export default async function AboutPage() {
+  const s = await getSettings();
+  const profile = await profileBySection();
+  const portrait = await getMedia(s.aboutMediaId ?? s.portraitMediaId);
   const sections = PROFILE_SECTIONS.filter((x) => (profile[x.key]?.length ?? 0) > 0);
   const residency = profile.education?.find((e) => /residen/i.test(e.title));
   const current = profile.experience?.[0];

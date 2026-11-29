@@ -11,7 +11,7 @@ type Props = { searchParams: Promise<{ status?: string }> };
 export default async function Inquiries({ searchParams }: Props) {
   await requireUser();
   const { status = 'open' } = await searchParams;
-  const rows = db().prepare(`SELECT * FROM inquiries ${status === 'archived' ? "WHERE status = 'archived'" : "WHERE status != 'archived'"} ORDER BY id DESC`).all() as Inquiry[];
+  const rows = await (await db()).all<Inquiry>(`SELECT * FROM inquiries ${status === 'archived' ? "WHERE status = 'archived'" : "WHERE status <> 'archived'"} ORDER BY id DESC`);
   return (
     <>
       <div className="adm-head"><div><h1>Inquiries</h1><p>Speaking, training and collaboration requests from the contact page.</p></div></div>

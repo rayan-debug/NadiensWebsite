@@ -13,9 +13,10 @@ export default async function MediaAdmin({ searchParams }: Props) {
   const { kind = 'all', q = '' } = await searchParams;
   const where: string[] = []; const args: unknown[] = [];
   if (kind !== 'all') { where.push('kind = ?'); args.push(kind); }
-  if (q) { where.push('(title LIKE ? OR original_name LIKE ?)'); args.push(`%${q}%`, `%${q}%`); }
-  const rows = db().prepare(`SELECT * FROM media ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`).all(...args) as Media[];
-  const items = rows.map((m) => ({ ...(summarize(m) as MediaSummary), usage: mediaUsage(m.id) }));
-  const totals = db().prepare('SELECT kind, COUNT(*) n, SUM(size) s FROM media GROUP BY kind').all() as { kind: string; n: number; s: number }[];
+  if (q) { where.push('(title ILIKE ? OR original_name ILIKE ?)'); args.push(`%${q}%`, `%${q}%`); }
+  const conn = await db();
+  const rows = await conn.all<Media>(`SELECT * FROM media ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`, args);
+  const items = await Promise.all(rows.map(async (m) => ({ ...(summarize(m) as MediaSummary), usage: await mediaUsage(m.id) })));
+  const totals = await conn.all<{ kind: string; n: number; s: number }>('SELECT kind, COUNT(*) n, SUM(size) s FROM media GROUP BY kind');
   return <MediaLibrary items={items} kind={kind} q={q} totals={totals} />;
 }

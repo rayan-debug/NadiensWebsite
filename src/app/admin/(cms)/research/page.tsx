@@ -9,7 +9,7 @@ export const metadata = { title: 'Research & publications' };
 
 export default async function ResearchAdmin() {
   await requireUser();
-  const rows = listResearch('any');
+  const rows = await listResearch('any');
   return (
     <>
       <div className="adm-head">

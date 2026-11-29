@@ -18,10 +18,10 @@ export const log = {
 };
 
 /** Records a CMS action for the dashboard's "Recent activity". */
-export function recordActivity(userId: number | null, action: string, entity: string, entityId: number | null, label: string) {
+export async function recordActivity(userId: number | null, action: string, entity: string, entityId: number | null, label: string) {
   try {
-    db().prepare('INSERT INTO activity (user_id, action, entity, entity_id, label) VALUES (?, ?, ?, ?, ?)')
-      .run(userId, action, entity, entityId, label.slice(0, 200));
+    await (await db()).run('INSERT INTO activity (user_id, action, entity, entity_id, label) VALUES (?, ?, ?, ?, ?)',
+      [userId, action, entity, entityId, label.slice(0, 200)]);
     log.info('cms_' + action, { entity, entityId, userId });
   } catch (e) {
     log.error('activity_failed', { error: String(e) });

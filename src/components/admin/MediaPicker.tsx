@@ -16,8 +16,41 @@ const ACCEPT: Record<PickKind, string> = {
   any: '.jpg,.jpeg,.png,.webp,.avif,.pdf,.pptx,.ppt,.key,.docx,.doc,.mp4,.webm,.mov',
 };
 
-/** Uploads one file with progress. Resolves with the stored media item. */
-export function uploadFile(file: File, opts: { replaceId?: number; onProgress?: (p: number) => void } = {}): Promise<MediaSummary> {
+let modePromise: Promise<'blob' | 'local'> | null = null;
+const uploadMode = () => (modePromise ??= fetch('/api/admin/upload').then((r) => r.json()).then((d) => (d.mode === 'blob' ? 'blob' : 'local')).catch(() => { modePromise = null; return 'local' as const; }));
+
+async function finishOrThrow(res: Response): Promise<MediaSummary> {
+  let body: { media?: MediaSummary; error?: string } = {};
+  try { body = await res.json(); } catch { /* not json */ }
+  if (res.ok && body.media) return body.media;
+  throw new Error(body.error || `Upload failed (${res.status}).`);
+}
+
+/**
+ * Uploads one file with progress and resolves with the stored media item.
+ * On Vercel the file goes straight from the browser to Vercel Blob (so large
+ * PowerPoints and videos work); the server then checks and records it.
+ */
+export async function uploadFile(file: File, opts: { replaceId?: number; onProgress?: (p: number) => void } = {}): Promise<MediaSummary> {
+  if ((await uploadMode()) === 'blob') {
+    const { upload } = await import('@vercel/blob/client');
+    const safe = file.name.replace(/[^\w.\- ]+/g, '').replace(/\s+/g, '-') || 'file';
+    let blob;
+    try {
+      blob = await upload(`uploads/${safe}`, file, {
+        access: 'public',
+        handleUploadUrl: '/api/admin/upload/token',
+        multipart: file.size > 50 * 1024 * 1024,
+        onUploadProgress: ({ percentage }) => opts.onProgress?.(Math.min(0.97, percentage / 100)),
+      });
+    } catch (e) {
+      throw new Error((e as Error).message?.replace(/^Vercel Blob: /, '') || 'Upload failed.');
+    }
+    const res = await fetch('/api/admin/upload/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: blob.url, name: file.name, replaceId: opts.replaceId }) });
+    const media = await finishOrThrow(res);
+    opts.onProgress?.(1);
+    return media;
+  }
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/admin/upload');

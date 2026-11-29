@@ -1,236 +1,317 @@
 import 'server-only';
-import Database from 'better-sqlite3';
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
+import { Pool, types, type PoolClient } from 'pg';
 
-export const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
-export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
-
-/**
- * Ordered, append-only migrations. Never edit a migration that has shipped;
- * add a new one instead. Each runs once, inside a transaction.
+/*
+ * Postgres access (Neon on Vercel, any Postgres locally).
+ *
+ * Queries are written with `?` placeholders or `@name` parameters and converted
+ * to Postgres `$n` placeholders here. Timestamps are stored as UTC
+ * `timestamp(0)` and returned as "YYYY-MM-DD HH:MM:SS" strings; counts are
+ * returned as numbers.
  */
+
+types.setTypeParser(1114, (v) => v); // timestamp → string
+types.setTypeParser(1184, (v) => v); // timestamptz → string
+types.setTypeParser(1082, (v) => v); // date → string
+types.setTypeParser(20, (v) => Number(v)); // bigint (COUNT, SUM) → number
+
+/** SQL for "now" in UTC, whole seconds. */
+export const NOW = "(now() at time zone 'utc')::timestamp(0)";
+
+const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+
+type G = typeof globalThis & { __nkPool?: Pool; __nkMigrated?: Promise<void> };
+const g = globalThis as G;
+
+function pool(): Pool {
+  if (!connectionString) throw new Error('DATABASE_URL is not set. Add a Postgres database (e.g. Neon from the Vercel Storage tab).');
+  if (!g.__nkPool) {
+    const local = /@(localhost|127\.0\.0\.1)[:/]/.test(connectionString);
+    g.__nkPool = new Pool({
+      connectionString,
+      max: 5,
+      idleTimeoutMillis: 10_000,
+      ssl: local || /sslmode=disable/.test(connectionString) ? undefined : { rejectUnauthorized: false },
+    });
+  }
+  return g.__nkPool;
+}
+
+type Params = unknown[] | Record<string, unknown> | undefined;
+
+/** Converts `?` / `@name` placeholders and `datetime('now')` into Postgres syntax. */
+function prepare(sql: string, params: Params): { text: string; values: unknown[] } {
+  sql = sql.replace(/datetime\('now'\)/g, NOW);
+  if (!params) return { text: sql, values: [] };
+  if (Array.isArray(params)) {
+    let i = 0;
+    return { text: sql.replace(/\?/g, () => `$${++i}`), values: params };
+  }
+  const names: string[] = [];
+  const text = sql.replace(/@([a-zA-Z_][a-zA-Z0-9_]*)/g, (_, name: string) => {
+    let i = names.indexOf(name);
+    if (i === -1) { names.push(name); i = names.length - 1; }
+    return `$${i + 1}`;
+  });
+  return { text, values: names.map((n) => (params[n] === undefined ? null : params[n])) };
+}
+
+export interface Q {
+  all<T = Record<string, unknown>>(sql: string, params?: Params): Promise<T[]>;
+  one<T = Record<string, unknown>>(sql: string, params?: Params): Promise<T | null>;
+  run(sql: string, params?: Params): Promise<number>;
+}
+
+function makeQ(client: Pool | PoolClient): Q {
+  return {
+    async all<T>(sql: string, params?: Params) {
+      const { text, values } = prepare(sql, params);
+      return (await client.query(text, values)).rows as T[];
+    },
+    async one<T>(sql: string, params?: Params) {
+      const { text, values } = prepare(sql, params);
+      return ((await client.query(text, values)).rows[0] as T) ?? null;
+    },
+    async run(sql: string, params?: Params) {
+      const { text, values } = prepare(sql, params);
+      return (await client.query(text, values)).rowCount ?? 0;
+    },
+  };
+}
+
+/** The shared query helper. Runs migrations once per server instance. */
+export async function db(): Promise<Q> {
+  await migrate();
+  return makeQ(pool());
+}
+
+/** Runs `fn` inside a transaction. */
+export async function tx<T>(fn: (q: Q) => Promise<T>): Promise<T> {
+  await migrate();
+  const client = await pool().connect();
+  try {
+    await client.query('BEGIN');
+    const out = await fn(makeQ(client));
+    await client.query('COMMIT');
+    return out;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/* ------------------------------------------------------------------ migrations */
+
+const TS = `timestamp(0) NOT NULL DEFAULT ${NOW}`;
+
+/** Ordered, append-only. Never edit one that has shipped; add a new one. */
 const MIGRATIONS: string[] = [
   /* 001 — initial schema */ `
   CREATE TABLE users (
-    id INTEGER PRIMARY KEY,
-    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    name TEXT NOT NULL,
-    password_hash TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'editor' CHECK (role IN ('owner','editor')),
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    last_login_at TEXT
+    id serial PRIMARY KEY,
+    email text NOT NULL UNIQUE,
+    name text NOT NULL,
+    password_hash text NOT NULL,
+    role text NOT NULL DEFAULT 'editor' CHECK (role IN ('owner','editor')),
+    created_at ${TS},
+    last_login_at timestamp(0)
   );
-
   CREATE TABLE sessions (
-    id TEXT PRIMARY KEY,               -- sha256 of the cookie token
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    expires_at TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    ip TEXT,
-    user_agent TEXT
+    id text PRIMARY KEY,
+    user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at timestamp(0) NOT NULL,
+    created_at ${TS},
+    ip text,
+    user_agent text
   );
   CREATE INDEX sessions_user ON sessions(user_id);
-
   CREATE TABLE login_attempts (
-    id INTEGER PRIMARY KEY,
-    key TEXT NOT NULL,
-    at TEXT NOT NULL DEFAULT (datetime('now'))
+    id serial PRIMARY KEY,
+    key text NOT NULL,
+    at ${TS}
   );
   CREATE INDEX login_attempts_key ON login_attempts(key, at);
-
-  CREATE TABLE settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
-
+  CREATE TABLE settings (key text PRIMARY KEY, value text NOT NULL);
   CREATE TABLE media (
-    id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('image','pdf','presentation','document','video')),
-    original_name TEXT NOT NULL,
-    stored_name TEXT NOT NULL,
-    mime TEXT NOT NULL,
-    ext TEXT NOT NULL,
-    size INTEGER NOT NULL,
-    width INTEGER,
-    height INTEGER,
-    variants TEXT NOT NULL DEFAULT '[]', -- JSON array of widths available as webp
-    title TEXT NOT NULL DEFAULT '',
-    alt TEXT NOT NULL DEFAULT '',
-    version INTEGER NOT NULL DEFAULT 1,
-    visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('public','private')),
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    id serial PRIMARY KEY,
+    kind text NOT NULL CHECK (kind IN ('image','pdf','presentation','document','video')),
+    original_name text NOT NULL,
+    storage_key text NOT NULL,
+    url text NOT NULL,
+    mime text NOT NULL,
+    ext text NOT NULL,
+    size bigint NOT NULL,
+    width integer,
+    height integer,
+    variants text NOT NULL DEFAULT '[]',
+    title text NOT NULL DEFAULT '',
+    alt text NOT NULL DEFAULT '',
+    version integer NOT NULL DEFAULT 1,
+    visibility text NOT NULL DEFAULT 'private' CHECK (visibility IN ('public','private')),
+    created_at ${TS},
+    updated_at ${TS}
   );
-
   CREATE TABLE profile_items (
-    id INTEGER PRIMARY KEY,
-    section TEXT NOT NULL,
-    title TEXT NOT NULL,
-    organization TEXT NOT NULL DEFAULT '',
-    location TEXT NOT NULL DEFAULT '',
-    period TEXT NOT NULL DEFAULT '',
-    description TEXT NOT NULL DEFAULT '',
-    url TEXT NOT NULL DEFAULT '',
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    highlight INTEGER NOT NULL DEFAULT 0,
-    visible INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    id serial PRIMARY KEY,
+    section text NOT NULL,
+    title text NOT NULL,
+    organization text NOT NULL DEFAULT '',
+    location text NOT NULL DEFAULT '',
+    period text NOT NULL DEFAULT '',
+    description text NOT NULL DEFAULT '',
+    url text NOT NULL DEFAULT '',
+    sort_order integer NOT NULL DEFAULT 0,
+    highlight integer NOT NULL DEFAULT 0,
+    visible integer NOT NULL DEFAULT 1,
+    created_at ${TS},
+    updated_at ${TS}
   );
   CREATE INDEX profile_items_section ON profile_items(section, sort_order);
-
   CREATE TABLE lectures (
-    id INTEGER PRIMARY KEY,
-    slug TEXT NOT NULL UNIQUE,
-    title TEXT NOT NULL,
-    subtitle TEXT NOT NULL DEFAULT '',
-    summary TEXT NOT NULL DEFAULT '',
-    description_html TEXT NOT NULL DEFAULT '',
-    event_name TEXT NOT NULL DEFAULT '',
-    event_date TEXT NOT NULL DEFAULT '',      -- ISO date (YYYY-MM-DD) or ''
-    event_date_label TEXT NOT NULL DEFAULT '', -- free text, e.g. "27–28 Nov 2026"
-    location TEXT NOT NULL DEFAULT '',
-    topic TEXT NOT NULL DEFAULT '',
-    tags TEXT NOT NULL DEFAULT '',
-    audience TEXT NOT NULL DEFAULT '',
-    duration TEXT NOT NULL DEFAULT '',
-    slide_count INTEGER,
-    cover_media_id INTEGER REFERENCES media(id) ON DELETE SET NULL,
-    pdf_media_id INTEGER REFERENCES media(id) ON DELETE SET NULL,
-    pptx_media_id INTEGER REFERENCES media(id) ON DELETE SET NULL,
-    video_media_id INTEGER REFERENCES media(id) ON DELETE SET NULL,
-    video_url TEXT NOT NULL DEFAULT '',
-    deck_url TEXT NOT NULL DEFAULT '',
-    resources TEXT NOT NULL DEFAULT '[]',     -- JSON [{label,url}]
-    featured INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
-    seo_title TEXT NOT NULL DEFAULT '',
-    seo_description TEXT NOT NULL DEFAULT '',
-    conversion_status TEXT NOT NULL DEFAULT '',
-    published_at TEXT,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    id serial PRIMARY KEY,
+    slug text NOT NULL UNIQUE,
+    title text NOT NULL,
+    subtitle text NOT NULL DEFAULT '',
+    summary text NOT NULL DEFAULT '',
+    description_html text NOT NULL DEFAULT '',
+    event_name text NOT NULL DEFAULT '',
+    event_date text NOT NULL DEFAULT '',
+    event_date_label text NOT NULL DEFAULT '',
+    location text NOT NULL DEFAULT '',
+    topic text NOT NULL DEFAULT '',
+    tags text NOT NULL DEFAULT '',
+    audience text NOT NULL DEFAULT '',
+    duration text NOT NULL DEFAULT '',
+    slide_count integer,
+    cover_media_id integer REFERENCES media(id) ON DELETE SET NULL,
+    pdf_media_id integer REFERENCES media(id) ON DELETE SET NULL,
+    pptx_media_id integer REFERENCES media(id) ON DELETE SET NULL,
+    video_media_id integer REFERENCES media(id) ON DELETE SET NULL,
+    video_url text NOT NULL DEFAULT '',
+    deck_url text NOT NULL DEFAULT '',
+    resources text NOT NULL DEFAULT '[]',
+    featured integer NOT NULL DEFAULT 0,
+    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
+    seo_title text NOT NULL DEFAULT '',
+    seo_description text NOT NULL DEFAULT '',
+    published_at timestamp(0),
+    created_at ${TS},
+    updated_at ${TS}
   );
-
   CREATE TABLE articles (
-    id INTEGER PRIMARY KEY,
-    slug TEXT NOT NULL UNIQUE,
-    title TEXT NOT NULL,
-    subtitle TEXT NOT NULL DEFAULT '',
-    excerpt TEXT NOT NULL DEFAULT '',
-    body_html TEXT NOT NULL DEFAULT '',
-    cover_media_id INTEGER REFERENCES media(id) ON DELETE SET NULL,
-    cover_caption TEXT NOT NULL DEFAULT '',
-    author TEXT NOT NULL DEFAULT '',
-    category TEXT NOT NULL DEFAULT '',
-    tags TEXT NOT NULL DEFAULT '',
-    featured INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
-    is_sample INTEGER NOT NULL DEFAULT 0,
-    seo_title TEXT NOT NULL DEFAULT '',
-    seo_description TEXT NOT NULL DEFAULT '',
-    reading_minutes INTEGER NOT NULL DEFAULT 1,
-    autosave TEXT,
-    autosaved_at TEXT,
-    published_at TEXT,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    id serial PRIMARY KEY,
+    slug text NOT NULL UNIQUE,
+    title text NOT NULL,
+    subtitle text NOT NULL DEFAULT '',
+    excerpt text NOT NULL DEFAULT '',
+    body_html text NOT NULL DEFAULT '',
+    cover_media_id integer REFERENCES media(id) ON DELETE SET NULL,
+    cover_caption text NOT NULL DEFAULT '',
+    author text NOT NULL DEFAULT '',
+    category text NOT NULL DEFAULT '',
+    tags text NOT NULL DEFAULT '',
+    featured integer NOT NULL DEFAULT 0,
+    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
+    is_sample integer NOT NULL DEFAULT 0,
+    seo_title text NOT NULL DEFAULT '',
+    seo_description text NOT NULL DEFAULT '',
+    reading_minutes integer NOT NULL DEFAULT 1,
+    autosave text,
+    autosaved_at timestamp(0),
+    published_at timestamp(0),
+    created_at ${TS},
+    updated_at ${TS}
   );
-
   CREATE TABLE questions (
-    id INTEGER PRIMARY KEY,
-    slug TEXT NOT NULL UNIQUE,
-    question TEXT NOT NULL,
-    answer_html TEXT NOT NULL DEFAULT '',
-    category TEXT NOT NULL DEFAULT '',
-    tags TEXT NOT NULL DEFAULT '',
-    related_article_ids TEXT NOT NULL DEFAULT '[]',
-    related_lecture_ids TEXT NOT NULL DEFAULT '[]',
-    featured INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
-    is_sample INTEGER NOT NULL DEFAULT 0,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    published_at TEXT,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    id serial PRIMARY KEY,
+    slug text NOT NULL UNIQUE,
+    question text NOT NULL,
+    answer_html text NOT NULL DEFAULT '',
+    category text NOT NULL DEFAULT '',
+    tags text NOT NULL DEFAULT '',
+    related_article_ids text NOT NULL DEFAULT '[]',
+    related_lecture_ids text NOT NULL DEFAULT '[]',
+    featured integer NOT NULL DEFAULT 0,
+    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
+    is_sample integer NOT NULL DEFAULT 0,
+    sort_order integer NOT NULL DEFAULT 0,
+    published_at timestamp(0),
+    created_at ${TS},
+    updated_at ${TS}
   );
-
   CREATE TABLE research (
-    id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,
-    title TEXT NOT NULL,
-    venue TEXT NOT NULL DEFAULT '',
-    authors TEXT NOT NULL DEFAULT '',
-    date_label TEXT NOT NULL DEFAULT '',
-    sort_date TEXT NOT NULL DEFAULT '',
-    doi TEXT NOT NULL DEFAULT '',
-    url TEXT NOT NULL DEFAULT '',
-    abstract TEXT NOT NULL DEFAULT '',
-    pdf_media_id INTEGER REFERENCES media(id) ON DELETE SET NULL,
-    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    id serial PRIMARY KEY,
+    kind text NOT NULL,
+    title text NOT NULL,
+    venue text NOT NULL DEFAULT '',
+    authors text NOT NULL DEFAULT '',
+    date_label text NOT NULL DEFAULT '',
+    sort_date text NOT NULL DEFAULT '',
+    doi text NOT NULL DEFAULT '',
+    url text NOT NULL DEFAULT '',
+    abstract text NOT NULL DEFAULT '',
+    pdf_media_id integer REFERENCES media(id) ON DELETE SET NULL,
+    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
+    created_at ${TS},
+    updated_at ${TS}
   );
-
   CREATE TABLE inquiries (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    email TEXT NOT NULL,
-    organization TEXT NOT NULL DEFAULT '',
-    topic TEXT NOT NULL DEFAULT '',
-    event_date TEXT NOT NULL DEFAULT '',
-    message TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','read','archived')),
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    id serial PRIMARY KEY,
+    name text NOT NULL,
+    email text NOT NULL,
+    organization text NOT NULL DEFAULT '',
+    topic text NOT NULL DEFAULT '',
+    event_date text NOT NULL DEFAULT '',
+    message text NOT NULL,
+    status text NOT NULL DEFAULT 'new' CHECK (status IN ('new','read','archived')),
+    created_at ${TS}
   );
-
   CREATE TABLE activity (
-    id INTEGER PRIMARY KEY,
-    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    action TEXT NOT NULL,
-    entity TEXT NOT NULL,
-    entity_id INTEGER,
-    label TEXT NOT NULL DEFAULT '',
-    at TEXT NOT NULL DEFAULT (datetime('now'))
+    id serial PRIMARY KEY,
+    user_id integer REFERENCES users(id) ON DELETE SET NULL,
+    action text NOT NULL,
+    entity text NOT NULL,
+    entity_id integer,
+    label text NOT NULL DEFAULT '',
+    at ${TS}
   );
-
   CREATE TABLE page_views (
-    day TEXT NOT NULL,
-    path TEXT NOT NULL,
-    views INTEGER NOT NULL DEFAULT 0,
+    day text NOT NULL,
+    path text NOT NULL,
+    views integer NOT NULL DEFAULT 0,
     PRIMARY KEY (day, path)
   );
   `,
 ];
 
-type GlobalWithDb = typeof globalThis & { __nkDb?: Database.Database };
-
-function open(): Database.Database {
-  mkdirSync(UPLOAD_DIR, { recursive: true });
-  const db = new Database(path.join(DATA_DIR, 'site.db'));
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  db.pragma('busy_timeout = 5000');
-  migrate(db);
-  return db;
-}
-
-function migrate(db: Database.Database) {
-  const current = db.pragma('user_version', { simple: true }) as number;
-  for (let i = current; i < MIGRATIONS.length; i++) {
-    db.transaction(() => {
-      db.exec(MIGRATIONS[i]);
-      db.pragma(`user_version = ${i + 1}`);
-    })();
+async function runMigrations() {
+  const client = await pool().connect();
+  try {
+    // One instance migrates at a time, even when several start together.
+    await client.query('SELECT pg_advisory_lock(727274)');
+    await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+    const done = new Set((await client.query('SELECT version FROM schema_migrations')).rows.map((r) => r.version as number));
+    for (let i = 0; i < MIGRATIONS.length; i++) {
+      if (done.has(i + 1)) continue;
+      await client.query('BEGIN');
+      try {
+        await client.query(MIGRATIONS[i]);
+        await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [i + 1]);
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK');
+        throw e;
+      }
+    }
+  } finally {
+    await client.query('SELECT pg_advisory_unlock(727274)').catch(() => {});
+    client.release();
   }
 }
 
-/** One shared connection per server process (survives dev hot reloads). */
-export function db(): Database.Database {
-  const g = globalThis as GlobalWithDb;
-  if (!g.__nkDb) g.__nkDb = open();
-  return g.__nkDb;
+export function migrate(): Promise<void> {
+  if (!g.__nkMigrated) g.__nkMigrated = runMigrations().catch((e) => { g.__nkMigrated = undefined; throw e; });
+  return g.__nkMigrated;
 }
-
-export const now = () => new Date().toISOString().replace('T', ' ').slice(0, 19);

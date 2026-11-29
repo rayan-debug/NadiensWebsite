@@ -49,10 +49,12 @@ export async function createSession(userId: number) {
   const token = randomBytes(32).toString('base64url');
   const expires = new Date(Date.now() + SESSION_DAYS * 864e5);
   const h = await headers();
-  db().prepare(
-    'INSERT INTO sessions (id, user_id, expires_at, ip, user_agent) VALUES (?, ?, ?, ?, ?)',
-  ).run(sha256(token), userId, expires.toISOString(), clientIp(h), (h.get('user-agent') ?? '').slice(0, 300));
-  db().prepare("UPDATE users SET last_login_at = datetime('now') WHERE id = ?").run(userId);
+  const q = await db();
+  await q.run(
+    "INSERT INTO sessions (id, user_id, expires_at, ip, user_agent) VALUES (?, ?, (now() at time zone 'utc') + make_interval(days => ?), ?, ?)",
+    [sha256(token), userId, SESSION_DAYS, clientIp(h), (h.get('user-agent') ?? '').slice(0, 300)],
+  );
+  await q.run("UPDATE users SET last_login_at = datetime('now') WHERE id = ?", [userId]);
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
@@ -65,7 +67,7 @@ export async function createSession(userId: number) {
 export async function destroySession() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
-  if (token) db().prepare('DELETE FROM sessions WHERE id = ?').run(sha256(token));
+  if (token) await (await db()).run('DELETE FROM sessions WHERE id = ?', [sha256(token)]);
   jar.delete(SESSION_COOKIE);
 }
 
@@ -75,18 +77,14 @@ export async function getUser(): Promise<SessionUser | null> {
   return userFromToken(token);
 }
 
-export function userFromToken(token: string | undefined): SessionUser | null {
+export async function userFromToken(token: string | undefined): Promise<SessionUser | null> {
   if (!token) return null;
-  const row = db().prepare(
-    `SELECT u.id, u.email, u.name, u.role, s.expires_at FROM sessions s
-     JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
-  ).get(sha256(token)) as (SessionUser & { expires_at: string }) | undefined;
-  if (!row) return null;
-  if (new Date(row.expires_at) < new Date()) {
-    db().prepare('DELETE FROM sessions WHERE id = ?').run(sha256(token));
-    return null;
-  }
-  return { id: row.id, email: row.email, name: row.name, role: row.role };
+  const row = await (await db()).one<SessionUser>(
+    `SELECT u.id, u.email, u.name, u.role FROM sessions s
+     JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > datetime('now')`,
+    [sha256(token)],
+  );
+  return row ? { id: row.id, email: row.email, name: row.name, role: row.role } : null;
 }
 
 /** Use at the top of every admin page and server action. */
@@ -109,24 +107,38 @@ export function clientIp(h: Headers): string {
 }
 
 /** Returns true when `key` has hit `max` attempts in the last `minutes`. */
-export function isRateLimited(key: string, max: number, minutes: number): boolean {
-  const n = (db().prepare(
-    `SELECT COUNT(*) n FROM login_attempts WHERE key = ? AND at > datetime('now', ?)`,
-  ).get(key, `-${minutes} minutes`) as { n: number }).n;
-  return n >= max;
+export async function isRateLimited(key: string, max: number, minutes: number): Promise<boolean> {
+  const r = await (await db()).one<{ n: number }>(
+    "SELECT COUNT(*) n FROM login_attempts WHERE key = ? AND at > (now() at time zone 'utc') - make_interval(mins => ?)",
+    [key, minutes],
+  );
+  return (r?.n ?? 0) >= max;
 }
 
-export function recordAttempt(key: string) {
-  db().prepare('INSERT INTO login_attempts (key) VALUES (?)').run(key);
-  db().prepare("DELETE FROM login_attempts WHERE at < datetime('now', '-1 day')").run();
+export async function recordAttempt(key: string) {
+  const q = await db();
+  await q.run('INSERT INTO login_attempts (key) VALUES (?)', [key]);
+  await q.run("DELETE FROM login_attempts WHERE at < (now() at time zone 'utc') - interval '1 day'");
 }
 
-export function clearAttempts(key: string) {
-  db().prepare('DELETE FROM login_attempts WHERE key = ?').run(key);
+export async function clearAttempts(key: string) {
+  await (await db()).run('DELETE FROM login_attempts WHERE key = ?', [key]);
 }
 
 /** Signs the user out everywhere except the current browser (used after a password change). */
 export async function revokeOtherSessions(userId: number) {
   const token = (await cookies()).get(SESSION_COOKIE)?.value ?? '';
-  db().prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(userId, sha256(token));
+  await (await db()).run('DELETE FROM sessions WHERE user_id = ? AND id <> ?', [userId, sha256(token)]);
+}
+
+/** Creates the owner account from ADMIN_EMAIL / ADMIN_PASSWORD if no account exists yet. */
+export async function ensureOwner() {
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD;
+  const q = await db();
+  const has = await q.one('SELECT 1 FROM users LIMIT 1');
+  if (has || !email || !password) return false;
+  await q.run("INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, 'owner') ON CONFLICT (email) DO NOTHING",
+    [email, process.env.ADMIN_NAME || 'Site owner', await hashPassword(password)]);
+  return true;
 }

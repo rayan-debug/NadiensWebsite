@@ -3,13 +3,13 @@ import { getSettings, displayName } from '@/lib/content';
 import { InquiryForm } from '@/components/site/InquiryForm';
 import { Icon, socialIcon } from '@/components/Icon';
 
-export function generateMetadata(): Metadata {
-  const s = getSettings();
+export async function generateMetadata(): Promise<Metadata> {
+  const s = await getSettings();
   return { title: 'Contact & speaking', description: `Speaking, congress and professional inquiries for ${displayName(s)}.`, alternates: { canonical: '/contact' } };
 }
 
-export default function ContactPage() {
-  const s = getSettings();
+export default async function ContactPage() {
+  const s = await getSettings();
   return (
     <>
       <header className="page-hero">

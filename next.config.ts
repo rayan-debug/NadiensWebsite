@@ -10,7 +10,12 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  serverExternalPackages: ['better-sqlite3', 'sharp'],
+  serverExternalPackages: ['sharp'],
+  // Files read at runtime that the bundler cannot see: starter content and OG image fonts.
+  outputFileTracingIncludes: {
+    '/api/admin/import': ['./seed/**/*'],
+    '/og': ['./src/assets/fonts/**/*'],
+  },
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },

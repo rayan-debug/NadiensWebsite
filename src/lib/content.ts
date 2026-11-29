@@ -1,5 +1,5 @@
 import 'server-only';
-import { db } from './db';
+import { db, tx } from './db';
 import type {
   Article, Lecture, Media, ProfileItem, Question, Research, SiteSettings, Status,
 } from './types';
@@ -38,8 +38,8 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   sampleBanner: true,
 };
 
-export function getSettings(): SiteSettings {
-  const rows = db().prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
+export async function getSettings(): Promise<SiteSettings> {
+  const rows = await (await db()).all<{ key: string; value: string }>('SELECT key, value FROM settings');
   const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const r of rows) {
     try { out[r.key] = JSON.parse(r.value); } catch { /* ignore corrupt value */ }
@@ -47,13 +47,12 @@ export function getSettings(): SiteSettings {
   return out as unknown as SiteSettings;
 }
 
-export function saveSettings(partial: Partial<SiteSettings>) {
-  const stmt = db().prepare(
-    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-  );
-  db().transaction(() => {
-    for (const [k, v] of Object.entries(partial)) stmt.run(k, JSON.stringify(v));
-  })();
+export async function saveSettings(partial: Partial<SiteSettings>) {
+  await tx(async (q) => {
+    for (const [k, v] of Object.entries(partial)) {
+      await q.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', [k, JSON.stringify(v)]);
+    }
+  });
 }
 
 export const displayName = (s: SiteSettings) =>
@@ -61,43 +60,41 @@ export const displayName = (s: SiteSettings) =>
 
 /* ------------------------------------------------------------------ media */
 
-export function getMedia(id: number | null | undefined): Media | null {
+export async function getMedia(id: number | null | undefined): Promise<Media | null> {
   if (!id) return null;
-  return (db().prepare('SELECT * FROM media WHERE id = ?').get(id) as Media) ?? null;
+  return (await db()).one<Media>('SELECT * FROM media WHERE id = ?', [id]);
 }
 
-export function getMediaMany(ids: (number | null | undefined)[]): Map<number, Media> {
+export async function getMediaMany(ids: (number | null | undefined)[]): Promise<Map<number, Media>> {
   const clean = [...new Set(ids.filter((x): x is number => !!x))];
   const map = new Map<number, Media>();
   if (!clean.length) return map;
-  const rows = db()
-    .prepare(`SELECT * FROM media WHERE id IN (${clean.map(() => '?').join(',')})`)
-    .all(...clean) as Media[];
+  const rows = await (await db()).all<Media>(`SELECT * FROM media WHERE id IN (${clean.map(() => '?').join(',')})`, clean);
   for (const r of rows) map.set(r.id, r);
   return map;
 }
 
 /* ------------------------------------------------------------------ profile */
 
-export function getProfileItems(section?: string, includeHidden = false): ProfileItem[] {
+export async function getProfileItems(section?: string, includeHidden = false): Promise<ProfileItem[]> {
   const where: string[] = [];
   const args: unknown[] = [];
   if (section) { where.push('section = ?'); args.push(section); }
   if (!includeHidden) where.push('visible = 1');
   const sql = `SELECT * FROM profile_items ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
                ORDER BY section, sort_order, id`;
-  return db().prepare(sql).all(...args) as ProfileItem[];
+  return (await db()).all<ProfileItem>(sql, args);
 }
 
-export function profileBySection(includeHidden = false): Record<string, ProfileItem[]> {
+export async function profileBySection(includeHidden = false): Promise<Record<string, ProfileItem[]>> {
   const out: Record<string, ProfileItem[]> = {};
-  for (const item of getProfileItems(undefined, includeHidden)) (out[item.section] ??= []).push(item);
+  for (const item of await getProfileItems(undefined, includeHidden)) (out[item.section] ??= []).push(item);
   return out;
 }
 
 /* ------------------------------------------------------------------ lectures */
 
-export function listLectures(opts: { status?: Status | 'any'; featured?: boolean; limit?: number } = {}): Lecture[] {
+export async function listLectures(opts: { status?: Status | 'any'; featured?: boolean; limit?: number } = {}): Promise<Lecture[]> {
   const status = opts.status ?? 'published';
   const where: string[] = [];
   const args: unknown[] = [];
@@ -106,20 +103,21 @@ export function listLectures(opts: { status?: Status | 'any'; featured?: boolean
   const sql = `SELECT * FROM lectures ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
     ORDER BY featured DESC, COALESCE(NULLIF(event_date,''), '0000') DESC, id ASC
     ${opts.limit ? 'LIMIT ' + Number(opts.limit) : ''}`;
-  return db().prepare(sql).all(...args) as Lecture[];
+  return (await db()).all<Lecture>(sql, args);
 }
 
-export function getLectureBySlug(slug: string): Lecture | null {
-  return (db().prepare('SELECT * FROM lectures WHERE slug = ?').get(slug) as Lecture) ?? null;
+export async function getLectureBySlug(slug: string): Promise<Lecture | null> {
+  return (await db()).one<Lecture>('SELECT * FROM lectures WHERE slug = ?', [slug]);
 }
 
-export function getLecture(id: number): Lecture | null {
-  return (db().prepare('SELECT * FROM lectures WHERE id = ?').get(id) as Lecture) ?? null;
+export async function getLecture(id: number): Promise<Lecture | null> {
+  if (!Number.isInteger(id)) return null;
+  return (await db()).one<Lecture>('SELECT * FROM lectures WHERE id = ?', [id]);
 }
 
 /* ------------------------------------------------------------------ articles */
 
-export function listArticles(opts: { status?: Status | 'any'; featured?: boolean; limit?: number; excludeId?: number } = {}): Article[] {
+export async function listArticles(opts: { status?: Status | 'any'; featured?: boolean; limit?: number; excludeId?: number } = {}): Promise<Article[]> {
   const status = opts.status ?? 'published';
   const where: string[] = [];
   const args: unknown[] = [];
@@ -129,20 +127,21 @@ export function listArticles(opts: { status?: Status | 'any'; featured?: boolean
   const sql = `SELECT * FROM articles ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
     ORDER BY COALESCE(published_at, created_at) DESC, id DESC
     ${opts.limit ? 'LIMIT ' + Number(opts.limit) : ''}`;
-  return db().prepare(sql).all(...args) as Article[];
+  return (await db()).all<Article>(sql, args);
 }
 
-export function getArticleBySlug(slug: string): Article | null {
-  return (db().prepare('SELECT * FROM articles WHERE slug = ?').get(slug) as Article) ?? null;
+export async function getArticleBySlug(slug: string): Promise<Article | null> {
+  return (await db()).one<Article>('SELECT * FROM articles WHERE slug = ?', [slug]);
 }
 
-export function getArticle(id: number): Article | null {
-  return (db().prepare('SELECT * FROM articles WHERE id = ?').get(id) as Article) ?? null;
+export async function getArticle(id: number): Promise<Article | null> {
+  if (!Number.isInteger(id)) return null;
+  return (await db()).one<Article>('SELECT * FROM articles WHERE id = ?', [id]);
 }
 
 /** Related = same category first, then shared tags, then most recent. */
-export function relatedArticles(a: Article, limit = 3): Article[] {
-  const pool = listArticles({ excludeId: a.id });
+export async function relatedArticles(a: Article, limit = 3): Promise<Article[]> {
+  const pool = await listArticles({ excludeId: a.id });
   const tags = new Set(splitTags(a.tags));
   return pool
     .map((p) => ({
@@ -156,7 +155,7 @@ export function relatedArticles(a: Article, limit = 3): Article[] {
 
 /* ------------------------------------------------------------------ questions */
 
-export function listQuestions(opts: { status?: Status | 'any'; featured?: boolean; limit?: number } = {}): Question[] {
+export async function listQuestions(opts: { status?: Status | 'any'; featured?: boolean; limit?: number } = {}): Promise<Question[]> {
   const status = opts.status ?? 'published';
   const where: string[] = [];
   const args: unknown[] = [];
@@ -164,27 +163,29 @@ export function listQuestions(opts: { status?: Status | 'any'; featured?: boolea
   if (opts.featured) where.push('featured = 1');
   const sql = `SELECT * FROM questions ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
     ORDER BY featured DESC, sort_order, id DESC ${opts.limit ? 'LIMIT ' + Number(opts.limit) : ''}`;
-  return db().prepare(sql).all(...args) as Question[];
+  return (await db()).all<Question>(sql, args);
 }
 
-export function getQuestionBySlug(slug: string): Question | null {
-  return (db().prepare('SELECT * FROM questions WHERE slug = ?').get(slug) as Question) ?? null;
+export async function getQuestionBySlug(slug: string): Promise<Question | null> {
+  return (await db()).one<Question>('SELECT * FROM questions WHERE slug = ?', [slug]);
 }
 
-export function getQuestion(id: number): Question | null {
-  return (db().prepare('SELECT * FROM questions WHERE id = ?').get(id) as Question) ?? null;
+export async function getQuestion(id: number): Promise<Question | null> {
+  if (!Number.isInteger(id)) return null;
+  return (await db()).one<Question>('SELECT * FROM questions WHERE id = ?', [id]);
 }
 
 /* ------------------------------------------------------------------ research */
 
-export function listResearch(status: Status | 'any' = 'published'): Research[] {
+export async function listResearch(status: Status | 'any' = 'published'): Promise<Research[]> {
   const sql = `SELECT * FROM research ${status === 'any' ? '' : 'WHERE status = ?'}
     ORDER BY sort_date DESC, id DESC`;
-  return (status === 'any' ? db().prepare(sql).all() : db().prepare(sql).all(status)) as Research[];
+  return (await db()).all<Research>(sql, status === 'any' ? [] : [status]);
 }
 
-export function getResearch(id: number): Research | null {
-  return (db().prepare('SELECT * FROM research WHERE id = ?').get(id) as Research) ?? null;
+export async function getResearch(id: number): Promise<Research | null> {
+  if (!Number.isInteger(id)) return null;
+  return (await db()).one<Research>('SELECT * FROM research WHERE id = ?', [id]);
 }
 
 /* ------------------------------------------------------------------ helpers */
@@ -198,19 +199,19 @@ export function parseJson<T>(s: string | null | undefined, fallback: T): T {
   try { return JSON.parse(s) as T; } catch { return fallback; }
 }
 
-export function counts() {
-  const q = (sql: string) => (db().prepare(sql).get() as { n: number }).n;
-  return {
-    lectures: q("SELECT COUNT(*) n FROM lectures WHERE status = 'published'"),
-    articles: q("SELECT COUNT(*) n FROM articles WHERE status = 'published'"),
-    questions: q("SELECT COUNT(*) n FROM questions WHERE status = 'published'"),
-    research: q("SELECT COUNT(*) n FROM research WHERE status = 'published'"),
-    drafts:
-      q("SELECT COUNT(*) n FROM lectures WHERE status = 'draft'") +
-      q("SELECT COUNT(*) n FROM articles WHERE status = 'draft'") +
-      q("SELECT COUNT(*) n FROM questions WHERE status = 'draft'") +
-      q("SELECT COUNT(*) n FROM research WHERE status = 'draft'"),
-    inquiries: q("SELECT COUNT(*) n FROM inquiries WHERE status = 'new'"),
-    media: q('SELECT COUNT(*) n FROM media'),
-  };
+export async function counts() {
+  return (await (await db()).one<Record<string, number>>(`SELECT
+    (SELECT COUNT(*) FROM lectures WHERE status = 'published') AS lectures,
+    (SELECT COUNT(*) FROM articles WHERE status = 'published') AS articles,
+    (SELECT COUNT(*) FROM questions WHERE status = 'published') AS questions,
+    (SELECT COUNT(*) FROM research WHERE status = 'published') AS research,
+    (SELECT COUNT(*) FROM lectures WHERE status = 'draft') + (SELECT COUNT(*) FROM articles WHERE status = 'draft')
+      + (SELECT COUNT(*) FROM questions WHERE status = 'draft') + (SELECT COUNT(*) FROM research WHERE status = 'draft') AS drafts,
+    (SELECT COUNT(*) FROM inquiries WHERE status = 'new') AS inquiries,
+    (SELECT COUNT(*) FROM media) AS media`))!;
+}
+
+/** True once the starter content (or the owner's own profile) has been saved. */
+export async function hasContent(): Promise<boolean> {
+  return !!(await (await db()).one("SELECT 1 FROM settings WHERE key = 'fullName'"));
 }

@@ -6,7 +6,7 @@ import { getSettings } from '@/lib/content';
 /** Branded 1200×630 social preview: /og?title=…&kicker=… */
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const s = getSettings();
+  const s = await getSettings();
   const title = (url.searchParams.get('title') || `${s.honorific} ${s.fullName}`).slice(0, 140);
   const kicker = (url.searchParams.get('kicker') || s.title).slice(0, 80);
   const fonts = path.join(process.cwd(), 'src/assets/fonts');

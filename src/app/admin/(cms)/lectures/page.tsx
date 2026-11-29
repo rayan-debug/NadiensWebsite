@@ -11,12 +11,12 @@ type Props = { searchParams: Promise<{ status?: string; q?: string }> };
 export default async function LecturesAdmin({ searchParams }: Props) {
   await requireUser();
   const { status = 'all', q = '' } = await searchParams;
-  let rows = listLectures({ status: 'any' });
+  let rows = await listLectures({ status: 'any' });
   const n = (s: string) => rows.filter((r) => r.status === s).length;
   const total = rows.length;
   if (status !== 'all') rows = rows.filter((r) => r.status === status);
   if (q) rows = rows.filter((r) => (r.title + r.event_name + r.tags + r.topic).toLowerCase().includes(q.toLowerCase()));
-  const media = getMediaMany(rows.map((r) => r.cover_media_id));
+  const media = await getMediaMany(rows.map((r) => r.cover_media_id));
   return (
     <>
       <div className="adm-head">
@@ -37,11 +37,11 @@ export default async function LecturesAdmin({ searchParams }: Props) {
             <tbody>
               {rows.map((l) => {
                 const m = media.get(l.cover_media_id ?? 0);
-                const v = m ? (JSON.parse(m.variants) as number[])[0] : null;
+                const v = m ? (JSON.parse(m.variants) as { w: number; url: string }[])[0]?.url : null;
                 return (
                   <tr key={l.id}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <td>{m && v ? <img className="thumb" src={`/media/${m.id}/w${v}.webp?v=${m.version}`} alt="" /> : <span className="thumb" />}</td>
+                    <td>{m && v ? <img className="thumb" src={v} alt="" /> : <span className="thumb" />}</td>
                     <td className="title-cell"><Link href={`/admin/lectures/${l.id}`}>{l.title}</Link><small>{l.subtitle || l.topic}</small></td>
                     <td style={{ fontSize: 13.5 }}>{l.event_name || '—'}<br /><span className="help" style={{ fontSize: 12.5, color: 'var(--a-muted)' }}>{l.event_date_label || formatDate(l.event_date)}</span></td>
                     <td style={{ fontSize: 12.5, color: 'var(--a-ink-2)' }}>{[l.pdf_media_id && 'PDF', l.pptx_media_id && 'PPTX', l.deck_url && 'Interactive', (l.video_url || l.video_media_id) && 'Video'].filter(Boolean).join(' · ') || '—'}</td>

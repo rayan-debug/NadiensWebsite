@@ -10,18 +10,18 @@ export async function login(_: { error?: string }, form: FormData): Promise<{ er
   const password = String(form.get('password') ?? '').slice(0, 200);
   const ip = clientIp(await headers());
   const keys = [`login:ip:${ip}`, `login:email:${email}`];
-  if (isRateLimited(keys[0], 10, 15) || isRateLimited(keys[1], 5, 15)) {
+  if (await isRateLimited(keys[0], 10, 15) || await isRateLimited(keys[1], 5, 15)) {
     return { error: 'Too many attempts. Please wait 15 minutes and try again.' };
   }
-  const user = db().prepare('SELECT id, password_hash FROM users WHERE email = ?').get(email) as { id: number; password_hash: string } | undefined;
+  const user = await (await db()).one<{ id: number; password_hash: string }>('SELECT id, password_hash FROM users WHERE email = ?', [email]);
   // Always run a hash comparison so response time does not reveal whether the email exists.
   const ok = await verifyPassword(password, user?.password_hash ?? 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$' + 'A'.repeat(86) + '==');
   if (!user || !ok) {
-    keys.forEach(recordAttempt);
+    await Promise.all(keys.map(recordAttempt));
     log.warn('login_failed', { ip });
     return { error: 'That email and password do not match.' };
   }
-  keys.forEach(clearAttempts);
+  await Promise.all(keys.map(clearAttempts));
   await createSession(user.id);
   log.info('login_ok', { userId: user.id });
   const next = String(form.get('next') ?? '');

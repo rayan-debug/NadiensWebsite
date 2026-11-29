@@ -6,11 +6,11 @@ import { db } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
-export default function SiteLayout({ children }: { children: React.ReactNode }) {
-  const s = getSettings();
-  const samples = (db().prepare(
+export default async function SiteLayout({ children }: { children: React.ReactNode }) {
+  const s = await getSettings();
+  const samples = (await (await db()).one<{ n: number }>(
     "SELECT (SELECT COUNT(*) FROM articles WHERE is_sample=1 AND status='published') + (SELECT COUNT(*) FROM questions WHERE is_sample=1 AND status='published') n",
-  ).get() as { n: number }).n;
+  ))?.n ?? 0;
   const monogram = s.fullName.split(/\s+/).map((w) => w[0]).join('').slice(0, 2) || 'N';
   return (
     <>

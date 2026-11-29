@@ -4,8 +4,8 @@ import { ArticleCard } from '@/components/site/Cards';
 
 type Props = { searchParams: Promise<{ category?: string }> };
 
-export function generateMetadata(): Metadata {
-  const s = getSettings();
+export async function generateMetadata(): Promise<Metadata> {
+  const s = await getSettings();
   return {
     title: 'Articles & medical insights',
     description: `Educational articles by ${displayName(s)} on intimate anatomy, skin, pigmentation and regenerative gynecology.`,
@@ -16,10 +16,10 @@ export function generateMetadata(): Metadata {
 
 export default async function ArticlesPage({ searchParams }: Props) {
   const { category } = await searchParams;
-  const all = listArticles();
+  const all = await listArticles();
   const categories = Array.from(new Set(all.map((a) => a.category).filter(Boolean)));
   const articles = category ? all.filter((a) => a.category === category) : all;
-  const media = getMediaMany(articles.map((a) => a.cover_media_id));
+  const media = await getMediaMany(articles.map((a) => a.cover_media_id));
   const [lead, ...rest] = articles;
 
   return (

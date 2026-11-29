@@ -4,7 +4,8 @@ export interface Media {
   id: number;
   kind: 'image' | 'pdf' | 'presentation' | 'document' | 'video';
   original_name: string;
-  stored_name: string;
+  storage_key: string;
+  url: string;
   mime: string;
   ext: string;
   size: number;
@@ -60,7 +61,6 @@ export interface Lecture {
   status: Status;
   seo_title: string;
   seo_description: string;
-  conversion_status: string;
   published_at: string | null;
   created_at: string;
   updated_at: string;

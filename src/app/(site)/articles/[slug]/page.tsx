@@ -14,9 +14,9 @@ import { formatDate } from '@/lib/format';
 type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const a = getArticleBySlug((await params).slug);
+  const a = await getArticleBySlug((await params).slug);
   if (!a || a.status !== 'published') return { title: 'Article', robots: { index: false } };
-  const s = getSettings();
+  const s = await getSettings();
   const desc = a.seo_description || a.excerpt;
   const images = [`/og?title=${encodeURIComponent(a.title)}&kicker=${encodeURIComponent(a.category || 'Article')}`, ...(a.cover_media_id ? [`/media/${a.cover_media_id}/w1600.webp`] : [])];
   return {
@@ -30,15 +30,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function ArticlePage({ params }: Props) {
-  const a = getArticleBySlug((await params).slug);
+  const a = await getArticleBySlug((await params).slug);
   if (!a) notFound();
   const access = await canView(a.status);
   if (!access.ok) notFound();
-  const s = getSettings();
-  const cover = getMedia(a.cover_media_id);
-  const portrait = getMedia(s.portraitMediaId);
-  const related = relatedArticles(a);
-  const relMedia = getMediaMany(related.map((r) => r.cover_media_id));
+  const s = await getSettings();
+  const cover = await getMedia(a.cover_media_id);
+  const portrait = await getMedia(s.portraitMediaId);
+  const related = await relatedArticles(a);
+  const relMedia = await getMediaMany(related.map((r) => r.cover_media_id));
   const url = absoluteUrl(`/articles/${a.slug}`);
 
   return (

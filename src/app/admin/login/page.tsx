@@ -7,7 +7,7 @@ export const metadata = { title: 'Sign in' };
 
 export default async function LoginPage() {
   if (await getUser()) redirect('/admin');
-  const s = getSettings();
+  const s = await getSettings();
   return (
     <div className="login">
       <div className="login-art">

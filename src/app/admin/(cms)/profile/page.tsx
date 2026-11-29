@@ -9,10 +9,10 @@ export const metadata = { title: 'Profile & site' };
 
 export default async function ProfileAdmin() {
   await requireUser();
-  const s = getSettings();
-  const media = getMediaMany([s.portraitMediaId, s.heroMediaId, s.aboutMediaId, s.speakingMediaId, s.ogMediaId, ...s.galleryMediaIds]);
+  const s = await getSettings();
+  const media = await getMediaMany([s.portraitMediaId, s.heroMediaId, s.aboutMediaId, s.speakingMediaId, s.ogMediaId, ...s.galleryMediaIds]);
   const sum = (id: number | null) => summarize(media.get(id ?? 0));
-  const items = profileBySection(true);
+  const items = await profileBySection(true);
   return (
     <>
       <div className="adm-head"><div><h1>Profile &amp; site</h1><p>Your name, biography, photographs, contact details and every section of your CV.</p></div></div>

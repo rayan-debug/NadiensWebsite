@@ -47,7 +47,7 @@ export function PdfPresenter({ title, pdfUrl, pptxUrl, back, deckHref, startSlid
       try {
         const pdfjs = await import('pdfjs-dist');
         pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
-        const task = pdfjs.getDocument({ url: pdfUrl, withCredentials: true });
+        const task = pdfjs.getDocument({ url: pdfUrl, withCredentials: false });
         task.onProgress = ({ loaded, total }: { loaded: number; total: number }) => {
           if (!cancelled && total) setPhase({ kind: 'loading', progress: Math.min(1, loaded / total) });
         };
@@ -212,6 +212,7 @@ export function PdfPresenter({ title, pdfUrl, pptxUrl, back, deckHref, startSlid
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grid, count]);
 
+  const pdfDownload = pdfUrl ? pdfUrl + (pdfUrl.includes('?') ? '&' : '?') + 'download=1' : '';
   const mmss = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
   const chromeHidden = idle && phase.kind === 'ready' && !grid && !help;
 
@@ -222,7 +223,7 @@ export function PdfPresenter({ title, pdfUrl, pptxUrl, back, deckHref, startSlid
         <span className="title">{title}</span>
         <span style={{ display: 'flex', gap: 8 }}>
           {deckHref && <Link href={deckHref}>Interactive</Link>}
-          {pdfUrl && <a href={`${pdfUrl}&download`} aria-label="Download PDF"><Icon name="download" /> PDF</a>}
+          {pdfUrl && <a href={pdfDownload} aria-label="Download PDF"><Icon name="download" /> PDF</a>}
           {pptxUrl && <a href={pptxUrl} aria-label="Download PowerPoint"><Icon name="download" /> PPTX</a>}
         </span>
       </div>
@@ -241,7 +242,7 @@ export function PdfPresenter({ title, pdfUrl, pptxUrl, back, deckHref, startSlid
             <p>{phase.message} The original files are still available below.</p>
             <div className="actions">
               {deckHref && <a href={deckHref}>Interactive deck</a>}
-              {pdfUrl && <a href={`${pdfUrl}&download`}>Download PDF</a>}
+              {pdfUrl && <a href={pdfDownload}>Download PDF</a>}
               {pptxUrl && <a href={pptxUrl}>Download PowerPoint</a>}
               <a className="ghost" href={back}>Back to lecture</a>
             </div>

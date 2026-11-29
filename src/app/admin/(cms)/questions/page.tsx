@@ -10,7 +10,7 @@ type Props = { searchParams: Promise<{ status?: string; q?: string }> };
 export default async function QuestionsAdmin({ searchParams }: Props) {
   await requireUser();
   const { status = 'all', q = '' } = await searchParams;
-  let rows = listQuestions({ status: 'any' });
+  let rows = await listQuestions({ status: 'any' });
   const n = (s: string) => rows.filter((r) => r.status === s).length;
   const total = rows.length;
   if (status !== 'all') rows = rows.filter((r) => r.status === status);

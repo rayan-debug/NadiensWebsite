@@ -1,9 +1,6 @@
 import { db } from '@/lib/db';
 
-/**
- * Privacy-friendly page-view counter: one row per day and path, no cookies,
- * no IP addresses, no personal data.
- */
+/** Privacy-friendly page-view counter: one row per day and path, no cookies, no IPs. */
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|headless|lighthouse/i;
 
 export async function POST(req: Request) {
@@ -12,7 +9,6 @@ export async function POST(req: Request) {
   try { p = String((await req.json()).path ?? ''); } catch { return new Response(null, { status: 204 }); }
   if (!p.startsWith('/') || p.startsWith('/admin') || p.length > 200) return new Response(null, { status: 204 });
   const day = new Date().toISOString().slice(0, 10);
-  db().prepare('INSERT INTO page_views (day, path, views) VALUES (?, ?, 1) ON CONFLICT(day, path) DO UPDATE SET views = views + 1')
-    .run(day, p.split('?')[0]);
+  await (await db()).run('INSERT INTO page_views (day, path, views) VALUES (?, ?, 1) ON CONFLICT (day, path) DO UPDATE SET views = page_views.views + 1', [day, p.split('?')[0]]);
   return new Response(null, { status: 204 });
 }

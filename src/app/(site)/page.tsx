@@ -10,8 +10,8 @@ import { JsonLd } from '@/components/site/JsonLd';
 import { absoluteUrl, SITE_URL } from '@/lib/site';
 import { stripHtml, truncate } from '@/lib/format';
 
-export function generateMetadata(): Metadata {
-  const s = getSettings();
+export async function generateMetadata(): Promise<Metadata> {
+  const s = await getSettings();
   const og = s.ogMediaId ? `/media/${s.ogMediaId}/w1600.webp` : '/og?title=' + encodeURIComponent(displayName(s));
   return {
     title: { absolute: s.seoTitle || displayName(s) },
@@ -22,14 +22,14 @@ export function generateMetadata(): Metadata {
   };
 }
 
-export default function HomePage() {
-  const s = getSettings();
-  const profile = profileBySection();
-  const lectures = listLectures({ limit: 6 });
+export default async function HomePage() {
+  const s = await getSettings();
+  const profile = await profileBySection();
+  const lectures = await listLectures({ limit: 6 });
   const featuredLectures = (lectures.filter((l) => l.featured).length ? lectures.filter((l) => l.featured) : lectures).slice(0, 2);
-  const articles = listArticles({ limit: 3 });
-  const questions = listQuestions({ featured: true, limit: 4 });
-  const media = getMediaMany([
+  const articles = await listArticles({ limit: 3 });
+  const questions = await listQuestions({ featured: true, limit: 4 });
+  const media = await getMediaMany([
     s.heroMediaId, s.portraitMediaId, s.speakingMediaId, ...s.galleryMediaIds,
     ...featuredLectures.map((l) => l.cover_media_id), ...articles.map((a) => a.cover_media_id),
   ]);

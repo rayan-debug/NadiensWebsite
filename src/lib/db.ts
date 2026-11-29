@@ -1,5 +1,5 @@
 import 'server-only';
-import { Pool, types, type PoolClient } from 'pg';
+import { Client, Pool, types, type PoolClient } from 'pg';
 
 /*
  * Postgres access (Neon on Vercel, any Postgres locally).
@@ -18,21 +18,44 @@ types.setTypeParser(20, (v) => Number(v)); // bigint (COUNT, SUM) → number
 /** SQL for "now" in UTC, whole seconds. */
 export const NOW = "(now() at time zone 'utc')::timestamp(0)";
 
-const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+const rawUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+// Neon's integration also provides a direct (non-pooled) URL; migrations use it.
+const rawDirectUrl = process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || rawUrl;
 
 type G = typeof globalThis & { __nkPool?: Pool; __nkMigrated?: Promise<void> };
 const g = globalThis as G;
 
+const isLocal = (u: string) => /@(localhost|127\.0\.0\.1)[:/]/.test(u) || /sslmode=disable/.test(u);
+
+/**
+ * Removes sslmode/channel_binding from the URL (node-postgres warns about how it
+ * interprets them) and sets TLS explicitly instead: verified certificates for
+ * hosted databases such as Neon, no TLS for a local database.
+ */
+function clientConfig(url: string) {
+  const local = isLocal(url);
+  let connectionString = url;
+  try {
+    const u = new URL(url);
+    u.searchParams.delete('sslmode');
+    u.searchParams.delete('channel_binding');
+    connectionString = u.toString();
+  } catch { /* leave as is */ }
+  return {
+    connectionString,
+    ssl: local ? undefined : { rejectUnauthorized: true },
+    // Never let a request hang until the platform kills it.
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 60_000,
+    statement_timeout: 60_000,
+  };
+}
+
 function pool(): Pool {
-  if (!connectionString) throw new Error('DATABASE_URL is not set. Add a Postgres database (e.g. Neon from the Vercel Storage tab).');
+  if (!rawUrl) throw new Error('DATABASE_URL is not set. Add a Postgres database (e.g. Neon from the Vercel Storage tab).');
   if (!g.__nkPool) {
-    const local = /@(localhost|127\.0\.0\.1)[:/]/.test(connectionString);
-    g.__nkPool = new Pool({
-      connectionString,
-      max: 5,
-      idleTimeoutMillis: 10_000,
-      ssl: local || /sslmode=disable/.test(connectionString) ? undefined : { rejectUnauthorized: false },
-    });
+    g.__nkPool = new Pool({ ...clientConfig(rawUrl), max: 5, idleTimeoutMillis: 10_000 });
+    g.__nkPool.on('error', () => { /* idle client dropped by the server; the pool replaces it */ });
   }
   return g.__nkPool;
 }
@@ -286,28 +309,40 @@ const MIGRATIONS: string[] = [
   `,
 ];
 
-async function runMigrations() {
-  const client = await pool().connect();
+async function appliedVersions(client: { query: Pool['query'] }): Promise<Set<number> | null> {
   try {
-    // One instance migrates at a time, even when several start together.
-    await client.query('SELECT pg_advisory_lock(727274)');
+    return new Set((await client.query('SELECT version FROM schema_migrations')).rows.map((r) => r.version as number));
+  } catch {
+    return null; // table does not exist yet
+  }
+}
+
+async function runMigrations() {
+  // Fast path: nothing to do (every start after the first). No lock taken.
+  const done = await appliedVersions(pool());
+  if (done && MIGRATIONS.every((_, i) => done.has(i + 1))) return;
+
+  // Slow path: a direct connection (not through the pooler) and a lock that is
+  // tied to the transaction, so it is always released — even if this instance dies.
+  const client = new Client(clientConfig(rawDirectUrl));
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL lock_timeout = '30s'");
+    await client.query('SELECT pg_advisory_xact_lock(727275)');
     await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
-    const done = new Set((await client.query('SELECT version FROM schema_migrations')).rows.map((r) => r.version as number));
+    const applied = new Set((await client.query('SELECT version FROM schema_migrations')).rows.map((r) => r.version as number));
     for (let i = 0; i < MIGRATIONS.length; i++) {
-      if (done.has(i + 1)) continue;
-      await client.query('BEGIN');
-      try {
-        await client.query(MIGRATIONS[i]);
-        await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [i + 1]);
-        await client.query('COMMIT');
-      } catch (e) {
-        await client.query('ROLLBACK');
-        throw e;
-      }
+      if (applied.has(i + 1)) continue;
+      await client.query(MIGRATIONS[i]);
+      await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [i + 1]);
     }
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
   } finally {
-    await client.query('SELECT pg_advisory_unlock(727274)').catch(() => {});
-    client.release();
+    await client.end().catch(() => {});
   }
 }
 

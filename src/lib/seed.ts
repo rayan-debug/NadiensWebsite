@@ -108,6 +108,8 @@ export async function importStarterContent(): Promise<{ imported: boolean; reaso
   /* ---------------------------------------------------------------- profile (CV) */
   const itemSql = `INSERT INTO profile_items (section, title, organization, location, period, description, sort_order, highlight)
      VALUES (@section, @title, @organization, @location, @period, @description, @sort_order, @highlight)`;
+  // A previous import that stopped part-way may have left some rows: skip those instead of failing.
+  const existingItems = new Set((await conn.all<{ section: string; title: string; organization: string }>('SELECT section, title, organization FROM profile_items')).map((r) => `${r.section}|${r.title}|${r.organization}`));
   const items: Array<Partial<Record<string, string | number>> & { section: string; title: string }> = [
     { section: 'experience', title: 'Obstetrics and Gynecology Specialist', organization: 'Bright Clinics', location: 'Khobar, Saudi Arabia', period: 'Nov 2023 – Present', description: 'Functional and aesthetic gynecology practice, including surgical, injectable, regenerative and energy-based care. Department leadership experience as Head of Obstetrics and Gynecology at Bright Clinics.', highlight: 1 },
     { section: 'experience', title: 'Obstetrics and Gynecology Specialist', organization: 'AlSalam Specialist Hospital', location: 'Saudi Arabia', period: 'Oct 2022 – Oct 2023', description: 'Specialist obstetric and gynecologic care in a multidisciplinary hospital setting.' },
@@ -139,6 +141,7 @@ export async function importStarterContent(): Promise<{ imported: boolean; reaso
   const order: Record<string, number> = {};
   for (const it of items) {
     order[it.section] = (order[it.section] ?? 0) + 1;
+    if (existingItems.has(`${it.section}|${it.title}|${it.organization ?? ''}`)) continue;
     await conn.run(itemSql, { organization: '', location: '', period: '', description: '', highlight: 0, ...it, sort_order: order[it.section] });
   }
 
@@ -153,7 +156,7 @@ export async function importStarterContent(): Promise<{ imported: boolean; reaso
     `INSERT INTO lectures (slug, title, subtitle, summary, description_html, event_name, event_date, event_date_label, location, topic, tags,
       audience, duration, slide_count, cover_media_id, pdf_media_id, pptx_media_id, deck_url, resources, featured, status, published_at, seo_description)
      VALUES (@slug, @title, @subtitle, @summary, @description_html, @event_name, @event_date, @event_date_label, @location, @topic, @tags,
-      @audience, @duration, @slide_count, @cover_media_id, @pdf_media_id, @pptx_media_id, @deck_url, @resources, @featured, 'published', datetime('now'), @seo_description)`
+      @audience, @duration, @slide_count, @cover_media_id, @pdf_media_id, @pptx_media_id, @deck_url, @resources, @featured, 'published', datetime('now'), @seo_description) ON CONFLICT (slug) DO NOTHING`
   );
   const lecture = { run: (p: Record<string, unknown>) => conn.run(lectureSql, p) };
 
@@ -248,14 +251,15 @@ export async function importStarterContent(): Promise<{ imported: boolean; reaso
   });
 
   /* ---------------------------------------------------------------- research (conference participation, from the CV) */
-  const research = { run: (...a: unknown[]) => conn.run(`INSERT INTO research (kind, title, venue, authors, date_label, sort_date, abstract, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'published')`, a) };
+  const research = { run: (...a: unknown[]) => conn.run(`INSERT INTO research (kind, title, venue, authors, date_label, sort_date, abstract, status)
+    SELECT ?, ?, ?, ?, ?, ?, ?, 'published' WHERE NOT EXISTS (SELECT 1 FROM research WHERE title = ?)`, [...a, a[1]]) };
   await research.run('conference', 'The Majora Code: Beyond Volume', 'IMAG — Tunisia', 'Nadeen Kabboura', '27–28 Nov 2026', '2026-11-27', 'Invited international lecture on labia majora hyaluronic acid augmentation, with a focus on safety and complication management.');
   await research.run('conference', 'Pigmentation and aging in the bikini area', 'CGC — Tbilisi, Georgia', 'Nadeen Kabboura', 'Oct 2026', '2026-10-01', 'Invited international presentation.');
 
   /* ---------------------------------------------------------------- sample articles (from her lecture material) */
   const articleSql = (
     `INSERT INTO articles (slug, title, subtitle, excerpt, body_html, cover_media_id, cover_caption, author, category, tags, featured, status, is_sample, reading_minutes, published_at, seo_description)
-     VALUES (@slug, @title, @subtitle, @excerpt, @body_html, @cover_media_id, @cover_caption, 'Dr. Nadeen Kabboura', @category, @tags, @featured, 'published', 1, @reading_minutes, @published_at, @excerpt)`
+     VALUES (@slug, @title, @subtitle, @excerpt, @body_html, @cover_media_id, @cover_caption, 'Dr. Nadeen Kabboura', @category, @tags, @featured, 'published', 1, @reading_minutes, @published_at, @excerpt) ON CONFLICT (slug) DO NOTHING`
   );
   const articles = [
     {
@@ -344,7 +348,7 @@ export async function importStarterContent(): Promise<{ imported: boolean; reaso
 
   /* ---------------------------------------------------------------- sample Q&A (from her lecture material) */
   const questionSql = `INSERT INTO questions (slug, question, answer_html, category, tags, related_article_ids, featured, status, is_sample, sort_order, published_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'published', 1, ?, datetime('now'))`;
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'published', 1, ?, datetime('now')) ON CONFLICT (slug) DO NOTHING`;
   const ids: Record<string, number> = {};
   for (const r of await conn.all<{ id: number; slug: string }>('SELECT id, slug FROM articles')) ids[r.slug] = r.id;
   const artId = (slug: string) => ids[slug];

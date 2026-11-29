@@ -22,8 +22,17 @@ const rand = () => randomBytes(8).toString('hex');
 export async function putFile(key: string, body: Buffer, contentType: string): Promise<string> {
   const clean = key.replace(/[^\w./-]+/g, '-');
   if (USE_BLOB) {
-    const res = await put(clean, body, { access: 'public', contentType, addRandomSuffix: true, cacheControlMaxAge: 31536000 });
-    return res.url;
+    try {
+      const res = await put(clean, body, { access: 'public', contentType, addRandomSuffix: true, cacheControlMaxAge: 31536000 });
+      return res.url;
+    } catch (e) {
+      const msg = String((e as Error).message || e);
+      if (/private/i.test(msg)) throw new Error('The Vercel Blob store is set to Private. Create a new Blob store with Public access and connect it to this project.');
+      throw new Error(`Vercel Blob refused the file: ${msg}`);
+    }
+  }
+  if (process.env.VERCEL) {
+    throw new Error('File storage is not connected. In Vercel, open Storage, create a Blob store (Public access), connect it to this project, then redeploy.');
   }
   const dir = path.dirname(clean);
   const name = `${path.basename(clean, path.extname(clean))}-${rand()}${path.extname(clean)}`;

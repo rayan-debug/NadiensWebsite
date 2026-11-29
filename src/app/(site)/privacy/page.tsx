@@ -1,0 +1,22 @@
+import type { Metadata } from 'next';
+import { getSettings, displayName } from '@/lib/content';
+
+export const metadata: Metadata = { title: 'Privacy', alternates: { canonical: '/privacy' } };
+
+export default function Privacy() {
+  const s = getSettings();
+  return (
+    <>
+      <header className="page-hero"><div className="container"><p className="eyebrow">Legal</p><h1>Privacy <em>notice</em></h1></div></header>
+      <section className="section-tight"><div className="container-narrow prose">
+        <p className="lead">This website collects as little information as possible.</p>
+        <h2>Visit statistics</h2>
+        <p>We count page views per day and page. No cookies are set for visitors, and no IP addresses, device identifiers or personal data are stored for these statistics.</p>
+        <h2>Inquiries</h2>
+        <p>If you send a professional inquiry, your name, email, organisation and message are stored so that {displayName(s)} can reply. They are not shared or used for marketing. Please do not include health information. You can ask for your message to be deleted at {s.email || 'the contact address on this site'}.</p>
+        <h2>Third-party services</h2>
+        <p>Links to Instagram, LinkedIn and other platforms take you to services with their own privacy policies. Embedded videos load from privacy-enhanced players where available.</p>
+      </div></section>
+    </>
+  );
+}
